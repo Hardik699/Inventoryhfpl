@@ -319,7 +319,7 @@ export default function ExcelConverter() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${workbook.fileName.replace(/\.xlsx$/i, "")}_sales_data.xlsx`;
+      anchor.download = "Sales Data.xlsx";
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (exportError) {
@@ -371,7 +371,7 @@ export default function ExcelConverter() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${workbook.fileName.replace(/\.xlsx$/i, "")}_customer_data.xlsx`;
+      anchor.download = "Customer Data.xlsx";
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (exportError) {
