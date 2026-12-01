@@ -19,6 +19,12 @@ const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Warehouse
 const exportSalesperson = "HANURAM FOODS PRIVATE LIMITED";
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 const normalizeProductName = (name: string) => name.toLocaleLowerCase().replace(/\bgrams?\b|\bgms?\b/g, "g").replace(/[^a-z0-9]/g, "");
+const warehouseNames: Record<string, string> = {
+  [normalizeProductName("GIDC-MAKARPURA")]: "Vimal Fire",
+  [normalizeProductName("Kachiya Patel Wadi")]: "Kachiya Patel Wadi",
+  [normalizeProductName("HanuRam Foods - Chakli Circle")]: "Chakli Circle",
+  [normalizeProductName("HanuRam Foods Pvt. Ltd")]: "Makarpura",
+};
 const headerAliases: Record<string, string[]> = {
   "Dispatch Date": ["Dispatch Date", "Manual Dispatch Date", "Booking Date"],
   "Source Document": ["Source Document", "Booking Number"],
@@ -276,7 +282,10 @@ export default function ExcelConverter() {
           missingProducts.push(`Excel row ${workbook.rowNumbers[index]}: ${line.name}`);
           continue;
         }
-        const warehouse = /pickup/i.test(orderValues.get("Order Type")!) ? orderValues.get("Warehouse")! : "";
+        const sourceWarehouse = orderValues.get("Warehouse")!;
+        const warehouse = /pickup/i.test(orderValues.get("Order Type")!)
+          ? warehouseNames[normalizeProductName(sourceWarehouse)] ?? sourceWarehouse
+          : "";
         exportRows.push([
           orderHasExportedLine ? "" : nextOrderId,
           orderHasExportedLine ? "" : excelDate(orderValues.get("Dispatch Date")!),
