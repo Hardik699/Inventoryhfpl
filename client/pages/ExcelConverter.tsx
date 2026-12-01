@@ -32,6 +32,7 @@ type WorkbookData = {
   fileName: string;
   headers: string[];
   rows: string[][];
+  rowNumbers: number[];
 };
 
 const panelClass = "rounded-2xl border border-[#6A7D97]/30 bg-white p-5 shadow-sm sm:p-6";
@@ -85,6 +86,7 @@ export default function ExcelConverter() {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [readingFile, setReadingFile] = useState(false);
   const [error, setError] = useState("");
+  const [unmatchedProducts, setUnmatchedProducts] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -116,6 +118,7 @@ export default function ExcelConverter() {
   async function readFile(file?: File) {
     if (!file) return;
     setError("");
+    setUnmatchedProducts([]);
     setWorkbook(null);
     setProductMappings({});
     if (file.size > 10 * 1024 * 1024) {
@@ -130,17 +133,31 @@ export default function ExcelConverter() {
       const sheet = excel.worksheets[0];
       if (!sheet || sheet.rowCount < 2) throw new Error("The first sheet must include a header row and at least one data row.");
       if (sheet.rowCount > 20001) throw new Error("This file exceeds the 20,000 row limit.");
-      const headerRow = sheet.getRow(1);
-      const columnCount = Math.max(headerRow.cellCount, sheet.columnCount);
-      const headers = Array.from({ length: columnCount }, (_, index) => cellText(headerRow.getCell(index + 1).value).trim() || `Column ${index + 1}`);
+      let headerRowNumber = 0;
+      let headers: string[] = [];
+      let bestHeaderScore = 0;
+      const columnCount = sheet.columnCount;
+      for (let rowNumber = 1; rowNumber <= Math.min(20, sheet.rowCount); rowNumber += 1) {
+        const headerRow = sheet.getRow(rowNumber);
+        const candidate = Array.from({ length: columnCount }, (_, index) => cellText(headerRow.getCell(index + 1).value).trim() || `Column ${index + 1}`);
+        const score = salesHeaders.filter((header) => candidate.some((value) => normalizeHeader(value) === normalizeHeader(header))).length;
+        if (score > bestHeaderScore) {
+          bestHeaderScore = score;
+          headerRowNumber = rowNumber;
+          headers = candidate;
+        }
+      }
+      if (bestHeaderScore < 4) throw new Error("Couldn’t find the sales header row. Make sure the workbook contains the sales columns you provided.");
       const rows: string[][] = [];
+      const rowNumbers: number[] = [];
       sheet.eachRow((row, rowNumber) => {
-        if (rowNumber === 1) return;
+        if (rowNumber <= headerRowNumber) return;
         rows.push(Array.from({ length: columnCount }, (_, index) => cellText(row.getCell(index + 1).value)));
+        rowNumbers.push(rowNumber);
       });
-      if (rows.length === 0) throw new Error("No data rows found in the first sheet.");
+      if (rows.length === 0) throw new Error("No data rows found below the sales header row.");
       setProductColumn(findProductColumn(headers, rows, products));
-      setWorkbook({ fileName: file.name, headers, rows });
+      setWorkbook({ fileName: file.name, headers, rows, rowNumbers });
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : "Couldn't read this Excel file.");
     } finally {
@@ -168,6 +185,7 @@ export default function ExcelConverter() {
   async function downloadSalesData() {
     if (!workbook) return;
     setError("");
+    setUnmatchedProducts([]);
     if (productColumn === null) {
       setError("Choose the product column before exporting.");
       return;
@@ -198,7 +216,7 @@ export default function ExcelConverter() {
       if (!sourceName) return;
       const selected = products.find((product) => product.productId === productMappings[sourceName]);
       if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
-        missingProducts.push(`Row ${index + 2}: “${sourceName}” has no Website name and Odoo ID match.`);
+        missingProducts.push(`Excel row ${workbook.rowNumbers[index]}: ${sourceName}`);
         return;
       }
       exportRows.push([
@@ -216,7 +234,8 @@ export default function ExcelConverter() {
     });
 
     if (missingProducts.length) {
-      setError(`Export stopped: ${missingProducts.length} product line${missingProducts.length === 1 ? "" : "s"} need a Website name and Odoo ID match. ${missingProducts.slice(0, 10).join(" ")}`);
+      setUnmatchedProducts(missingProducts);
+      setError(`Export stopped: ${missingProducts.length} product line${missingProducts.length === 1 ? "" : "s"} need a Website name and Odoo ID match. Review the item names below.`);
       return;
     }
     if (!exportRows.length) {
@@ -261,7 +280,7 @@ export default function ExcelConverter() {
           <Link to="/dashboard/products/new" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-[13px] font-medium text-white hover:bg-[#1d4ed8]"><Plus size={16} /> Add product</Link>
         </div>
 
-        {error && <div role="alert" className="rounded-xl border border-[#e58b7e]/40 bg-[#e58b7e]/10 px-4 py-3 text-[13px] text-[#b4493a]">{error}</div>}
+        {error && <div role="alert" className="rounded-xl border border-[#e58b7e]/40 bg-[#e58b7e]/10 px-4 py-3 text-[13px] text-[#b4493a]"><p>{error}</p>{unmatchedProducts.length > 0 && <ul className="mt-2 max-h-48 list-inside list-disc space-y-1 overflow-y-auto">{unmatchedProducts.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}
 
         <div className={panelClass}>
           <div className="flex flex-wrap items-center justify-between gap-4">
