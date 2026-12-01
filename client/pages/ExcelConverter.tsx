@@ -29,12 +29,38 @@ function cellText(value: unknown): string {
   return String(value);
 }
 
+function isDateValue(value: string) {
+  return /^(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})$/.test(value.trim());
+}
+
+function findProductColumn(headers: string[], rows: string[][], products: Product[]): number | null {
+  const namedColumn = headers.findIndex((header) => /product|item|sku|article|商品/i.test(header));
+  if (namedColumn >= 0) {
+    const values = rows.map((row) => row[namedColumn]?.trim() ?? "").filter(Boolean);
+    if (!values.length || values.filter(isDateValue).length / values.length < 0.6) return namedColumn;
+  }
+
+  const knownValues = new Set(products.flatMap((product) => [product.name.trim().toLocaleLowerCase(), product.productNumber === undefined ? "" : String(product.productNumber)]).filter(Boolean));
+  if (!knownValues.size) return null;
+  let bestColumn = -1;
+  let bestMatches = 0;
+  rows[0]?.forEach((_, columnIndex) => {
+    const values = rows.map((row) => row[columnIndex]?.trim() ?? "").filter(Boolean);
+    const matches = values.filter((value) => knownValues.has(value.toLocaleLowerCase())).length;
+    if (matches > bestMatches) {
+      bestMatches = matches;
+      bestColumn = columnIndex;
+    }
+  });
+  return bestColumn >= 0 ? bestColumn : null;
+}
+
 export default function ExcelConverter() {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [workbook, setWorkbook] = useState<WorkbookData | null>(null);
-  const [productColumn, setProductColumn] = useState(0);
+  const [productColumn, setProductColumn] = useState<number | null>(null);
   const [productMappings, setProductMappings] = useState<Record<string, string>>({});
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [readingFile, setReadingFile] = useState(false);
@@ -58,7 +84,7 @@ export default function ExcelConverter() {
   }, [navigate]);
 
   const productNames = useMemo(() => {
-    if (!workbook) return [];
+    if (!workbook || productColumn === null) return [];
     return [...new Set(workbook.rows.map((row) => row[productColumn]?.trim() ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
   }, [workbook, productColumn]);
 
@@ -93,8 +119,7 @@ export default function ExcelConverter() {
         rows.push(Array.from({ length: columnCount }, (_, index) => cellText(row.getCell(index + 1).value)));
       });
       if (rows.length === 0) throw new Error("No data rows found in the first sheet.");
-      const suggestedColumn = headers.findIndex((header) => /product|item|商品/i.test(header));
-      setProductColumn(suggestedColumn >= 0 ? suggestedColumn : 0);
+      setProductColumn(findProductColumn(headers, rows, products));
       setWorkbook({ fileName: file.name, headers, rows });
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : "Couldn't read this Excel file.");
@@ -151,14 +176,17 @@ export default function ExcelConverter() {
             <span className="text-[#6A7D97]">{workbook.rows.length.toLocaleString()} rows</span>
             <label className="ml-auto flex items-center gap-2 text-[12px] font-medium">
               Product name column
-              <select value={productColumn} onChange={(event) => { setProductColumn(Number(event.target.value)); setProductMappings({}); }} className={inputClass}>
+              <select value={productColumn ?? ""} onChange={(event) => { setProductColumn(event.target.value === "" ? null : Number(event.target.value)); setProductMappings({}); }} className={inputClass}>
+                <option value="">Choose a column</option>
                 {workbook.headers.map((header, index) => <option key={`${header}-${index}`} value={index}>{header}</option>)}
               </select>
             </label>
           </div>}
         </div>
 
-        {workbook && <>
+        {workbook && productColumn === null && <p className="rounded-xl border border-[#F5C15D]/40 bg-[#F5C15D]/10 px-4 py-3 text-[13px] text-[#8a6418]">Choose the column that contains product names to continue. We couldn’t safely identify it from this workbook.</p>}
+
+        {workbook && productColumn !== null && <>
           <div className={panelClass}>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
