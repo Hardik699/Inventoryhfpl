@@ -249,6 +249,7 @@ export default function ExcelConverter() {
     const missingProducts: string[] = [];
     let activeSourceDocument = "";
     let orderHasExportedLine = false;
+    let nextOrderId = 1;
 
     workbook.rows.forEach((row, index) => {
       const sourceDocument = row[orderIndexes.get("Source Document")!]?.trim() ?? "";
@@ -273,7 +274,7 @@ export default function ExcelConverter() {
           continue;
         }
         exportRows.push([
-          exportRows.length + 1,
+          orderHasExportedLine ? "" : nextOrderId,
           orderHasExportedLine ? "" : excelDate(orderValues.get("Dispatch Date")!),
           orderHasExportedLine ? "" : orderValues.get("Source Document")!,
           orderHasExportedLine ? "" : orderValues.get("Customer")!,
@@ -284,6 +285,7 @@ export default function ExcelConverter() {
           line.quantity,
           "Units",
         ]);
+        if (!orderHasExportedLine) nextOrderId += 1;
         orderHasExportedLine = true;
       }
     });
