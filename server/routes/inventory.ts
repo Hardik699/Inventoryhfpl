@@ -454,6 +454,9 @@ type InventoryProduct = {
   weightGrams: number;
   weightKg: number;
   addToTemplate?: boolean;
+  addToWebsiteData?: boolean;
+  websiteName?: string;
+  odooId?: string;
   createdAt: Date;
 };
 
@@ -600,7 +603,11 @@ function validProduct(body: Record<string, unknown>) {
     typeof body.unitsPerCarton === "number" && Number.isInteger(body.unitsPerCarton) && body.unitsPerCarton > 0 &&
     (body.quantity === undefined || (typeof body.quantity === "number" && Number.isInteger(body.quantity) && body.quantity >= 0)) &&
     typeof body.weightGrams === "number" && Number.isFinite(body.weightGrams) && body.weightGrams >= 0 &&
-    (body.addToTemplate === undefined || typeof body.addToTemplate === "boolean")
+    (body.addToTemplate === undefined || typeof body.addToTemplate === "boolean") &&
+    (body.addToWebsiteData === undefined || typeof body.addToWebsiteData === "boolean") &&
+    (body.websiteName === undefined || (typeof body.websiteName === "string" && body.websiteName.trim().length <= 100)) &&
+    (body.odooId === undefined || (typeof body.odooId === "string" && body.odooId.trim().length <= 100)) &&
+    (body.addToWebsiteData !== true || (typeof body.websiteName === "string" && body.websiteName.trim().length > 0 && typeof body.odooId === "string" && body.odooId.trim().length > 0))
   );
 }
 
@@ -668,6 +675,9 @@ export const createProduct: RequestHandler = async (request, response) => {
       weightGrams: body.weightGrams as number,
       weightKg: (body.weightGrams as number) / 1000,
       addToTemplate: body.addToTemplate === true,
+      addToWebsiteData: body.addToWebsiteData === true,
+      websiteName: typeof body.websiteName === "string" ? body.websiteName.trim() : "",
+      odooId: typeof body.odooId === "string" ? body.odooId.trim() : "",
       createdAt: new Date(),
     };
     await context.database.collection<InventoryProduct>("products").insertOne(product);
@@ -709,6 +719,9 @@ export const updateProduct: RequestHandler = async (request, response) => {
         weightGrams: body.weightGrams as number,
         weightKg: (body.weightGrams as number) / 1000,
         addToTemplate: body.addToTemplate === true,
+        addToWebsiteData: body.addToWebsiteData === true,
+        websiteName: typeof body.websiteName === "string" ? body.websiteName.trim() : "",
+        odooId: typeof body.odooId === "string" ? body.odooId.trim() : "",
       }, ...(body.productNumber === null ? { $unset: { productNumber: "" } } : {}) },
     );
     if (!result.matchedCount) {

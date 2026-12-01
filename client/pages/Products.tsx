@@ -35,6 +35,9 @@ type Product = {
   weightGrams: number;
   weightKg: number;
   addToTemplate?: boolean;
+  addToWebsiteData?: boolean;
+  websiteName?: string;
+  odooId?: string;
   createdAt: string;
 };
 type ProductDraft = {
@@ -48,6 +51,9 @@ type ProductDraft = {
   unit: string;
   weightGrams: string;
   addToTemplate: boolean;
+  addToWebsiteData: boolean;
+  websiteName: string;
+  odooId: string;
 };
 
 const optionKinds: Record<OptionKind, string[]> = {
@@ -128,7 +134,7 @@ export default function Products() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<ProductDraft>({
-    productId: "", productNumber: "", name: "", category: "", price: "", variation: "", unitsPerCarton: "1", unit: "", weightGrams: "0", addToTemplate: false,
+    productId: "", productNumber: "", name: "", category: "", price: "", variation: "", unitsPerCarton: "1", unit: "", weightGrams: "0", addToTemplate: false, addToWebsiteData: false, websiteName: "", odooId: "",
   });
 
   useEffect(() => {
@@ -161,7 +167,7 @@ export default function Products() {
           if (isEditPage) {
             const product = loadedProducts.find((item) => item.productId === editProductId);
             if (!product) throw new Error("Product not found.");
-            setDraft({ productId: product.productId, productNumber: product.productNumber === undefined ? "" : String(product.productNumber), name: product.name, category: product.category, price: String(product.price), variation: product.variation, unitsPerCarton: String(product.unitsPerCarton), unit: product.unit, weightGrams: String(product.weightGrams), addToTemplate: product.addToTemplate === true });
+            setDraft({ productId: product.productId, productNumber: product.productNumber === undefined ? "" : String(product.productNumber), name: product.name, category: product.category, price: String(product.price), variation: product.variation, unitsPerCarton: String(product.unitsPerCarton), unit: product.unit, weightGrams: String(product.weightGrams), addToTemplate: product.addToTemplate === true, addToWebsiteData: product.addToWebsiteData === true, websiteName: product.websiteName ?? "", odooId: product.odooId ?? "" });
           } else setProducts(loadedProducts);
         }
       } catch (error) {
@@ -263,6 +269,8 @@ export default function Products() {
                 <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} />
                 <div className="sm:col-span-2"><label htmlFor="weightGrams" className={labelClass}>Product weight <span className="text-[10px] font-normal text-white/35">(grams per unit)</span></label><div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center"><div className="relative"><input id="weightGrams" min="0" step="any" type="number" value={draft.weightGrams} onChange={(event) => updateDraft("weightGrams", event.target.value)} className={`${inputClass} pr-12`} /><span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] text-white/35">g</span></div><ArrowRight className="hidden text-white/25 sm:block" size={17} /><div className="flex h-12 items-center justify-between rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.06] px-3.5"><span className="flex items-center gap-2 text-[11px] text-white/45"><Weight size={14} /> Converted weight</span><span className="font-mono text-[13px] font-semibold text-[#2563EB]">{Number.isFinite(weightKg) ? Number(weightKg.toFixed(3)).toString() : "0"} kg</span></div></div><p className="mt-1.5 text-[10px] text-white/30">Weight converts automatically: 500 g = 0.5 kg.</p></div>
               <label htmlFor="addToTemplate" className="mt-5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.08] bg-[#020B1F] px-4 py-3.5 transition hover:border-[#2563EB]/25"><span><span className="block text-[11px] font-semibold text-white/75">Add to template</span><span className="mt-1 block text-[10px] text-white/35">Save this product as a reusable template.</span></span><input id="addToTemplate" type="checkbox" role="switch" checked={draft.addToTemplate} onChange={(event) => setDraft((current) => ({ ...current, addToTemplate: event.target.checked }))} className="peer sr-only" /><span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#2563EB] peer-checked:after:translate-x-5 peer-checked:after:bg-[#020B1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2563EB]/50" /></label>
+              <label htmlFor="addToWebsiteData" className="mt-3 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.08] bg-[#020B1F] px-4 py-3.5 transition hover:border-[#2563EB]/25"><span><span className="block text-[11px] font-semibold text-white/75">Add to website data</span><span className="mt-1 block text-[10px] text-white/35">Include this product in website exports.</span></span><input id="addToWebsiteData" type="checkbox" role="switch" checked={draft.addToWebsiteData} onChange={(event) => setDraft((current) => ({ ...current, addToWebsiteData: event.target.checked }))} className="peer sr-only" /><span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#2563EB] peer-checked:after:translate-x-5 peer-checked:after:bg-[#020B1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2563EB]/50" /></label>
+              {draft.addToWebsiteData && <div className="grid gap-5 rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.04] p-4 sm:grid-cols-2"><div><label htmlFor="websiteName" className={labelClass}>Website name <span className="text-[#F5C15D]">*</span></label><input id="websiteName" required maxLength={100} value={draft.websiteName} onChange={(event) => updateDraft("websiteName", event.target.value)} placeholder="Enter website product name" className={inputClass} /></div><div><label htmlFor="odooId" className={labelClass}>Odoo ID <span className="text-[#F5C15D]">*</span></label><input id="odooId" required maxLength={100} value={draft.odooId} onChange={(event) => updateDraft("odooId", event.target.value)} placeholder="Enter Odoo ID" className={inputClass} /></div></div>}
               </div>
               {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
               <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
