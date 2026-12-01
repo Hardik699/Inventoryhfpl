@@ -180,8 +180,9 @@ export default function ExcelConverter() {
         const detectedHeaders = headers.filter((header) => !/^Column \\d+$/.test(header));
         throw new Error(`Couldn’t identify the sales header row. Missing columns: ${missingHeaders.join(", ")}. Detected: ${detectedHeaders.join(", ") || "no column names"}.`);
       }
+      const explicitProductColumn = findHeaderIndex(headers, "Order Lines/Product");
       const productHeaderRow = headerRowNumber > 1 ? sheet.getRow(headerRowNumber - 1) : null;
-      const productGroups = headers.flatMap((header, columnIndex) => {
+      const productGroups = explicitProductColumn >= 0 ? [] : headers.flatMap((header, columnIndex) => {
         if (!["qnty", "qty", "quantity"].includes(normalizeHeader(header))) return [];
         const name = productHeaderRow ? cellText(productHeaderRow.getCell(columnIndex + 1).value).trim() : "";
         return name ? [{ name, quantityIndex: columnIndex }] : [];
@@ -194,8 +195,8 @@ export default function ExcelConverter() {
         rowNumbers.push(rowNumber);
       });
       if (rows.length === 0) throw new Error("No data rows found below the sales header row.");
-      const productColumn = productGroups.length ? null : findProductColumn(headers, rows, products);
-      if (!productGroups.length && headers.some((header) => ["qnty", "qty", "quantity"].includes(normalizeHeader(header)))) {
+      const productColumn = productGroups.length ? null : explicitProductColumn >= 0 ? explicitProductColumn : findProductColumn(headers, rows, products);
+      if (explicitProductColumn < 0 && !productGroups.length && headers.some((header) => ["qnty", "qty", "quantity"].includes(normalizeHeader(header)))) {
         throw new Error("Found quantity columns, but no product names in the row above them. Make sure each product group has a name above its Qnty column.");
       }
       setProductColumn(productColumn);
@@ -262,7 +263,7 @@ export default function ExcelConverter() {
       }
       const productLines = workbook.productGroups.length
         ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && line.quantity > 0)
-        : [{ name: row[productIndex]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "");
+        : [{ name: row[productColumn!]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "");
       for (const line of productLines) {
         const selected = products.find((product) => product.productId === productMappings[line.name]);
         if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
