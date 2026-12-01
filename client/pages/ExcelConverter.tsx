@@ -1,0 +1,205 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowUpFromLine, Check, Download, FileSpreadsheet, LoaderCircle, PackagePlus, Pencil, Plus } from "lucide-react";
+import InventoryLayout from "@/components/InventoryLayout";
+
+type Product = {
+  productId: string;
+  productNumber?: number;
+  name: string;
+};
+
+type WorkbookData = {
+  fileName: string;
+  headers: string[];
+  rows: string[][];
+};
+
+const panelClass = "rounded-2xl border border-[#6A7D97]/30 bg-white p-5 shadow-sm sm:p-6";
+const inputClass = "h-10 rounded-lg border border-[#6A7D97]/30 bg-white px-3 text-[13px] text-[#020B1F] outline-none focus:border-[#2563EB]";
+
+function cellText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") {
+    const cellValue = value as { text?: unknown; richText?: unknown; result?: unknown };
+    if (typeof cellValue.text === "string") return cellValue.text;
+    if (Array.isArray(cellValue.richText)) return cellValue.richText.map((part) => typeof part === "object" && part !== null && "text" in part ? String((part as { text?: unknown }).text ?? "") : "").join("");
+    if ("result" in cellValue) return cellText(cellValue.result);
+  }
+  return String(value);
+}
+
+export default function ExcelConverter() {
+  const navigate = useNavigate();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [workbook, setWorkbook] = useState<WorkbookData | null>(null);
+  const [productColumn, setProductColumn] = useState(0);
+  const [productMappings, setProductMappings] = useState<Record<string, string>>({});
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [readingFile, setReadingFile] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/inventory/products", { credentials: "same-origin" })
+      .then(async (response) => {
+        if (response.status === 401) {
+          navigate("/", { replace: true });
+          return [] as Product[];
+        }
+        if (!response.ok) throw new Error("Couldn't load products.");
+        return await response.json() as Product[];
+      })
+      .then((items) => { if (active) setProducts(items); })
+      .catch((loadError) => { if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load products."); })
+      .finally(() => { if (active) setLoadingProducts(false); });
+    return () => { active = false; };
+  }, [navigate]);
+
+  const productNames = useMemo(() => {
+    if (!workbook) return [];
+    return [...new Set(workbook.rows.map((row) => row[productColumn]?.trim() ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  }, [workbook, productColumn]);
+
+  const mappedCount = productNames.filter((name) => {
+    const product = products.find((item) => item.productId === productMappings[name]);
+    return product?.productNumber !== undefined;
+  }).length;
+
+  async function readFile(file?: File) {
+    if (!file) return;
+    setError("");
+    setWorkbook(null);
+    setProductMappings({});
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Excel file must be 10 MB or smaller.");
+      return;
+    }
+    setReadingFile(true);
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const excel = new ExcelJS.Workbook();
+      await excel.xlsx.load(await file.arrayBuffer());
+      const sheet = excel.worksheets[0];
+      if (!sheet || sheet.rowCount < 2) throw new Error("The first sheet must include a header row and at least one data row.");
+      if (sheet.rowCount > 20001) throw new Error("This file exceeds the 20,000 row limit.");
+      const headerRow = sheet.getRow(1);
+      const columnCount = Math.max(headerRow.cellCount, sheet.columnCount);
+      const headers = Array.from({ length: columnCount }, (_, index) => cellText(headerRow.getCell(index + 1).value).trim() || `Column ${index + 1}`);
+      const rows: string[][] = [];
+      sheet.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return;
+        rows.push(Array.from({ length: columnCount }, (_, index) => cellText(row.getCell(index + 1).value)));
+      });
+      if (rows.length === 0) throw new Error("No data rows found in the first sheet.");
+      const suggestedColumn = headers.findIndex((header) => /product|item|商品/i.test(header));
+      setProductColumn(suggestedColumn >= 0 ? suggestedColumn : 0);
+      setWorkbook({ fileName: file.name, headers, rows });
+    } catch (readError) {
+      setError(readError instanceof Error ? readError.message : "Couldn't read this Excel file.");
+    } finally {
+      setReadingFile(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  function applySuggestedProducts(names: string[]) {
+    setProductMappings((current) => {
+      const next = { ...current };
+      for (const name of names) {
+        const product = products.find((item) => item.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && item.productNumber !== undefined);
+        if (product) next[name] = product.productId;
+      }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (products.length && productNames.length) applySuggestedProducts(productNames);
+  }, [products, productNames]);
+
+  return (
+    <InventoryLayout>
+      <section className="space-y-6 p-4 sm:p-6 lg:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Transactions</p>
+            <h2 className="mt-2 text-[28px] font-semibold tracking-[-0.04em] sm:text-[34px]">Website Order Converter</h2>
+            <p className="mt-2 text-[13px] text-[#6A7D97]">Upload an order workbook and match product names to your saved product codes.</p>
+          </div>
+          <Link to="/dashboard/products/new" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-[13px] font-medium text-white hover:bg-[#1d4ed8]"><Plus size={16} /> Add product</Link>
+        </div>
+
+        {error && <div role="alert" className="rounded-xl border border-[#e58b7e]/40 bg-[#e58b7e]/10 px-4 py-3 text-[13px] text-[#b4493a]">{error}</div>}
+
+        <div className={panelClass}>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 className="text-[16px] font-semibold">1. Upload your Excel file</h3>
+              <p className="mt-1 text-[12px] text-[#6A7D97]">The workbook is read in your browser. Choose the sheet’s product-name column below.</p>
+            </div>
+            <input ref={fileInput} type="file" className="sr-only" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void readFile(event.target.files?.[0])} />
+            <button type="button" disabled={readingFile || loadingProducts} onClick={() => fileInput.current?.click()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-[13px] font-medium text-white hover:bg-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50">
+              {readingFile || loadingProducts ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUpFromLine size={16} />}
+              {readingFile ? "Reading workbook…" : loadingProducts ? "Loading products…" : workbook ? "Choose another file" : "Upload Excel"}
+            </button>
+          </div>
+          {workbook && <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-[#F1F5F9] p-3 text-[13px]">
+            <FileSpreadsheet size={18} className="text-[#2563EB]" />
+            <span className="max-w-full break-all font-medium">{workbook.fileName}</span>
+            <span className="text-[#6A7D97]">{workbook.rows.length.toLocaleString()} rows</span>
+            <label className="ml-auto flex items-center gap-2 text-[12px] font-medium">
+              Product name column
+              <select value={productColumn} onChange={(event) => { setProductColumn(Number(event.target.value)); setProductMappings({}); }} className={inputClass}>
+                {workbook.headers.map((header, index) => <option key={`${header}-${index}`} value={index}>{header}</option>)}
+              </select>
+            </label>
+          </div>}
+        </div>
+
+        {workbook && <>
+          <div className={panelClass}>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h3 className="text-[16px] font-semibold">2. Match products to codes</h3>
+                <p className="mt-1 text-[12px] text-[#6A7D97]">Choose a saved product for each name. Its product number will be used in the exported workbook.</p>
+              </div>
+              <Link to="/dashboard/products" className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#6A7D97]/30 px-3 text-[12px] font-medium hover:bg-[#F1F5F9]"><Pencil size={14} /> Manage products</Link>
+            </div>
+            <div className="mt-4 overflow-x-auto rounded-xl border border-[#6A7D97]/25">
+              <table className="w-full min-w-[600px] text-left text-[13px]">
+                <thead className="bg-[#F1F5F9] text-[11px] uppercase tracking-wide text-[#6A7D97]"><tr><th className="px-4 py-3 font-semibold">Uploaded product name</th><th className="px-4 py-3 font-semibold">Saved product</th><th className="px-4 py-3 font-semibold">Export code</th><th className="px-4 py-3 text-right font-semibold">Action</th></tr></thead>
+                <tbody>{productNames.map((name) => {
+                  const selected = products.find((product) => product.productId === productMappings[name]);
+                  return <tr key={name} className="border-t border-[#6A7D97]/20">
+                    <td className="max-w-[260px] truncate px-4 py-3 font-medium" title={name}>{name}</td>
+                    <td className="px-4 py-3">
+                      <select value={productMappings[name] ?? ""} onChange={(event) => setProductMappings((current) => ({ ...current, [name]: event.target.value }))} className={`${inputClass} w-full max-w-[300px]`}>
+                        <option value="">Select a product</option>
+                        {products.map((product) => <option key={product.productId} value={product.productId}>{product.name}{product.productNumber !== undefined ? ` · ${product.productNumber}` : " · no code"}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{selected?.productNumber ?? <span className="text-[#b4493a]">No code assigned</span>}</td>
+                    <td className="px-4 py-3 text-right">{selected ? <Link to={`/dashboard/products/${encodeURIComponent(selected.productId)}/edit`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[#2563EB] hover:bg-[#2563EB]/10"><Pencil size={13} /> Edit</Link> : <Link to="/dashboard/products/new" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[#2563EB] hover:bg-[#2563EB]/10"><PackagePlus size={14} /> Add</Link>}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            <p className="mt-3 inline-flex items-center gap-2 text-[12px] text-[#6A7D97]"><Check size={15} className="text-[#2563EB]" /> {mappedCount} of {productNames.length} product names have a saved code.</p>
+          </div>
+
+          <div className={panelClass}>
+            <div>
+              <h3 className="text-[16px] font-semibold">3. Download converted data</h3>
+              <p className="mt-1 text-[12px] text-[#6A7D97]">The output layouts will be matched to your sales and customer Excel samples.</p>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {["Sales data", "Customer data"].map((format) => <button key={format} type="button" disabled className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left opacity-60" title="Upload the sample Excel formats to enable export"><span><span className="block text-[13px] font-semibold">{format}</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Waiting for the sample format</span></span><Download size={17} /></button>)}
+            </div>
+          </div>
+        </>}
+      </section>
+    </InventoryLayout>
+  );
+}

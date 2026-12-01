@@ -28,6 +28,7 @@ const LoginLogs = lazy(() => import("./pages/LoginLogs"));
 const VariationReport = lazy(() => import("./pages/VariationReport"));
 const StoreTransactions = lazy(() => import("./pages/StoreTransactions"));
 const WebsiteOrders = lazy(() => import("./pages/WebsiteOrders"));
+const ExcelConverter = lazy(() => import("./pages/ExcelConverter"));
 const WebsiteReport = lazy(() => import("./pages/WebsiteReport"));
 const WebsiteDashboard = lazy(() => import("./pages/WebsiteDashboard"));
 const LocationSaleQty = lazy(() => import("./pages/LocationSaleQty"));
@@ -76,6 +77,7 @@ const App = () => (
           <Route path="/dashboard/store-transactions" element={<StoreTransactions />} />
           <Route path="/dashboard/website-dashboard" element={<WebsiteDashboard />} />
           <Route path="/dashboard/website-orders" element={<WebsiteOrders />} />
+          <Route path="/dashboard/website-order-converter" element={<ExcelConverter />} />
           <Route path="/dashboard/website-report" element={<WebsiteReport />} />
           <Route path="/dashboard/website-report/location-sale-qty" element={<LocationSaleQty />} />
           <Route path="/dashboard/store-in-out" element={<StoreInOut />} />

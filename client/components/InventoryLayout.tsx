@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileSpreadsheet, History, LayoutDashboard, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
+import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileOutput, FileSpreadsheet, History, LayoutDashboard, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
 import DashboardLoader from "@/components/DashboardLoader";
 import { useDashboardTheme } from "@/components/InventoryTheme";
 import { formatLastStockUpdate, lastStockUpdateChangedEvent, type LastStockUpdate } from "@/lib/lastStockUpdate";
@@ -32,6 +32,7 @@ const navGroups = [
     { to: "/dashboard/purchases", label: "Purchases", icon: ShoppingCart, end: false },
     { to: "/dashboard/sale-data-import", label: "Sale Data Import", icon: FileSpreadsheet, end: false },
     { to: "/dashboard/website-orders", label: "Website Orders", icon: ShoppingBag, end: false },
+    { to: "/dashboard/website-order-converter", label: "Website Order Converter", icon: FileOutput, end: false },
   ] },
   { label: "Settings", items: [
     { to: "/dashboard/options", label: "Manage options", icon: Settings2, end: false },
@@ -67,11 +68,12 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
   const isVariationReport = location.pathname === "/dashboard/variation-report";
   const isStoreTransactions = location.pathname === "/dashboard/store-transactions";
   const isWebsiteOrders = location.pathname === "/dashboard/website-orders";
+  const isExcelConverter = location.pathname === "/dashboard/website-order-converter";
   const isWebsiteReport = location.pathname === "/dashboard/website-report";
   const isWebsiteDashboard = location.pathname === "/dashboard/website-dashboard";
   const isLocationSaleQty = location.pathname === "/dashboard/website-report/location-sale-qty";
   const isStoreInOut = location.pathname === "/dashboard/store-in-out";
-  const title = isWebsiteDashboard ? "Website Dashboard" : isWebsiteOrders ? "Website Orders" : isLocationSaleQty ? "Location wise sale qty" : isStoreInOut ? "Store In Out" : isWebsiteReport ? "Website Report" : isStoreTransactions ? "Store Transactions" : isVariationReport ? "Variation Report" : isLoginLogs ? "Login Logs" : isUserManagement ? "User Management" : isSalesReport ? "Sales Report" : isSalesImport ? "Sale Data Import" : isNotifications ? "Notifications" : isLiveStock ? "Live Stock" : isPurchases ? (location.pathname.endsWith("/new") ? "Add Purchase" : "Purchases") : isClosingStock ? location.pathname.endsWith("/new") ? "Add Closing Stock" : location.pathname.endsWith("/edit") ? "Edit Closing Stock" : location.pathname === "/dashboard/closing-stock" ? "Closing Stock" : "Closing Stock Details" : isTransfers ? location.pathname.endsWith("/new") ? "Transfer Stock" : "Stock Transfer" : isStores ? location.pathname.endsWith("/new") ? "Add Store/Warehouse" : "Stores / Warehouses" : location.pathname.endsWith("/new") ? "Add product" : location.pathname.endsWith("/edit") ? "Edit product" : isProducts ? "Products" : isOptions ? "Manage options" : "Overview";
+  const title = isWebsiteDashboard ? "Website Dashboard" : isExcelConverter ? "Website Order Converter" : isWebsiteOrders ? "Website Orders" : isLocationSaleQty ? "Location wise sale qty" : isStoreInOut ? "Store In Out" : isWebsiteReport ? "Website Report" : isStoreTransactions ? "Store Transactions" : isVariationReport ? "Variation Report" : isLoginLogs ? "Login Logs" : isUserManagement ? "User Management" : isSalesReport ? "Sales Report" : isSalesImport ? "Sale Data Import" : isNotifications ? "Notifications" : isLiveStock ? "Live Stock" : isPurchases ? (location.pathname.endsWith("/new") ? "Add Purchase" : "Purchases") : isClosingStock ? location.pathname.endsWith("/new") ? "Add Closing Stock" : location.pathname.endsWith("/edit") ? "Edit Closing Stock" : location.pathname === "/dashboard/closing-stock" ? "Closing Stock" : "Closing Stock Details" : isTransfers ? location.pathname.endsWith("/new") ? "Transfer Stock" : "Stock Transfer" : isStores ? location.pathname.endsWith("/new") ? "Add Store/Warehouse" : "Stores / Warehouses" : location.pathname.endsWith("/new") ? "Add product" : location.pathname.endsWith("/edit") ? "Edit product" : isProducts ? "Products" : isOptions ? "Manage options" : "Overview";
 
   useEffect(() => {
     let active = true;
