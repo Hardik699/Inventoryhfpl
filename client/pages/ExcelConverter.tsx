@@ -5,9 +5,28 @@ import InventoryLayout from "@/components/InventoryLayout";
 
 type Product = {
   productId: string;
-  productNumber?: number;
   name: string;
+  addToWebsiteData?: boolean;
+  websiteName?: string;
+  odooId?: string;
 };
+
+const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
+const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
+const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function excelDate(value: string): Date | string {
+  const match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(value.trim());
+  if (!match) return value;
+  return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+}
+
+function excelNumber(value: string): number | string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? number : value;
+}
 
 type WorkbookData = {
   fileName: string;
@@ -20,6 +39,7 @@ const inputClass = "h-10 rounded-lg border border-[#6A7D97]/30 bg-white px-3 tex
 
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return "";
+  if (value instanceof Date) return `${String(value.getDate()).padStart(2, "0")}/${String(value.getMonth() + 1).padStart(2, "0")}/${value.getFullYear()}`;
   if (typeof value === "object") {
     const cellValue = value as { text?: unknown; richText?: unknown; result?: unknown };
     if (typeof cellValue.text === "string") return cellValue.text;
@@ -40,7 +60,7 @@ function findProductColumn(headers: string[], rows: string[][], products: Produc
     if (!values.length || values.filter(isDateValue).length / values.length < 0.6) return namedColumn;
   }
 
-  const knownValues = new Set(products.flatMap((product) => [product.name.trim().toLocaleLowerCase(), product.productNumber === undefined ? "" : String(product.productNumber)]).filter(Boolean));
+  const knownValues = new Set(products.flatMap((product) => [product.name, product.websiteName, product.odooId].map((value) => value?.trim().toLocaleLowerCase() ?? "")).filter(Boolean));
   if (!knownValues.size) return null;
   let bestColumn = -1;
   let bestMatches = 0;
@@ -90,7 +110,7 @@ export default function ExcelConverter() {
 
   const mappedCount = productNames.filter((name) => {
     const product = products.find((item) => item.productId === productMappings[name]);
-    return product?.productNumber !== undefined;
+    return product?.addToWebsiteData === true && Boolean(product.websiteName?.trim() && product.odooId?.trim());
   }).length;
 
   async function readFile(file?: File) {
@@ -133,7 +153,8 @@ export default function ExcelConverter() {
     setProductMappings((current) => {
       const next = { ...current };
       for (const name of names) {
-        const product = products.find((item) => item.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && item.productNumber !== undefined);
+        const normalizedName = name.trim().toLocaleLowerCase();
+        const product = products.find((item) => item.addToWebsiteData === true && [item.websiteName, item.odooId, item.name].some((value) => value?.trim().toLocaleLowerCase() === normalizedName) && item.odooId?.trim());
         if (product) next[name] = product.productId;
       }
       return next;
@@ -143,6 +164,90 @@ export default function ExcelConverter() {
   useEffect(() => {
     if (products.length && productNames.length) applySuggestedProducts(productNames);
   }, [products, productNames]);
+
+  async function downloadSalesData() {
+    if (!workbook) return;
+    setError("");
+    if (productColumn === null) {
+      setError("Choose the product column before exporting.");
+      return;
+    }
+    const headerIndexes = new Map(workbook.headers.map((header, index) => [normalizeHeader(header), index]));
+    const missingHeaders = salesHeaders.filter((header) => !headerIndexes.has(normalizeHeader(header)));
+    if (missingHeaders.length) {
+      setError(`Required columns are missing from the master workbook: ${missingHeaders.join(", ")}.`);
+      return;
+    }
+
+    const orderIndexes = new Map(orderHeaders.map((header) => [header, headerIndexes.get(normalizeHeader(header))!]));
+    const productIndex = headerIndexes.get(normalizeHeader("Order Lines/Product"))!;
+    const quantityIndex = headerIndexes.get(normalizeHeader("Order Lines/Quantity"))!;
+    const unitIndex = headerIndexes.get(normalizeHeader("Order Lines/Unit"))!;
+    const orderValues = new Map(orderHeaders.map((header) => [header, ""]));
+    const exportRows: (string | number | Date)[][] = [];
+    const missingProducts: string[] = [];
+
+    workbook.rows.forEach((row, index) => {
+      const sourceDocument = row[orderIndexes.get("Source Document")!]?.trim() ?? "";
+      if (sourceDocument) for (const header of orderHeaders) orderValues.set(header, "");
+      for (const header of orderHeaders) {
+        const value = row[orderIndexes.get(header)!]?.trim() ?? "";
+        if (value) orderValues.set(header, value);
+      }
+      const sourceName = row[productIndex]?.trim() ?? "";
+      if (!sourceName) return;
+      const selected = products.find((product) => product.productId === productMappings[sourceName]);
+      if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
+        missingProducts.push(`Row ${index + 2}: “${sourceName}” has no Website name and Odoo ID match.`);
+        return;
+      }
+      exportRows.push([
+        exportRows.length + 1,
+        excelDate(orderValues.get("Dispatch Date")!),
+        orderValues.get("Source Document")!,
+        orderValues.get("Customer")!,
+        orderValues.get("Order Type")!,
+        excelDate(orderValues.get("Delivery Date")!),
+        orderValues.get("Salesperson")!,
+        selected.odooId.trim(),
+        excelNumber(row[quantityIndex] ?? ""),
+        row[unitIndex]?.trim() ?? "",
+      ]);
+    });
+
+    if (missingProducts.length) {
+      setError(`Export stopped: ${missingProducts.length} product line${missingProducts.length === 1 ? "" : "s"} need a Website name and Odoo ID match. ${missingProducts.slice(0, 10).join(" ")}`);
+      return;
+    }
+    if (!exportRows.length) {
+      setError("No product lines were found to export.");
+      return;
+    }
+
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const output = new ExcelJS.Workbook();
+      const sheet = output.addWorksheet("Sales Data");
+      sheet.addRow(salesHeaders);
+      exportRows.forEach((row) => sheet.addRow(row));
+      sheet.getRow(1).font = { bold: true };
+      sheet.columns = [{ width: 8 }, { width: 16 }, { width: 22 }, { width: 32 }, { width: 20 }, { width: 16 }, { width: 34 }, { width: 22 }, { width: 20 }, { width: 18 }];
+      for (const header of ["Dispatch Date", "Delivery Date"]) {
+        const columnIndex = salesHeaders.indexOf(header) + 1;
+        sheet.getColumn(columnIndex).numFmt = "dd/mm/yyyy";
+      }
+      const buffer = await output.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${workbook.fileName.replace(/\.xlsx$/i, "")}_sales_data.xlsx`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "Couldn't export sales data.");
+    }
+  }
 
   return (
     <InventoryLayout>
@@ -191,13 +296,13 @@ export default function ExcelConverter() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h3 className="text-[16px] font-semibold">2. Match products to codes</h3>
-                <p className="mt-1 text-[12px] text-[#6A7D97]">Choose a saved product for each name. Its product number will be used in the exported workbook.</p>
+                <p className="mt-1 text-[12px] text-[#6A7D97]">Match each item to a product enabled for website data. Its Odoo ID will be exported.</p>
               </div>
               <Link to="/dashboard/products" className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#6A7D97]/30 px-3 text-[12px] font-medium hover:bg-[#F1F5F9]"><Pencil size={14} /> Manage products</Link>
             </div>
             <div className="mt-4 overflow-x-auto rounded-xl border border-[#6A7D97]/25">
               <table className="w-full min-w-[600px] text-left text-[13px]">
-                <thead className="bg-[#F1F5F9] text-[11px] uppercase tracking-wide text-[#6A7D97]"><tr><th className="px-4 py-3 font-semibold">Uploaded product name</th><th className="px-4 py-3 font-semibold">Saved product</th><th className="px-4 py-3 font-semibold">Export code</th><th className="px-4 py-3 text-right font-semibold">Action</th></tr></thead>
+                <thead className="bg-[#F1F5F9] text-[11px] uppercase tracking-wide text-[#6A7D97]"><tr><th className="px-4 py-3 font-semibold">Uploaded product name</th><th className="px-4 py-3 font-semibold">Saved product</th><th className="px-4 py-3 font-semibold">Odoo ID</th><th className="px-4 py-3 text-right font-semibold">Action</th></tr></thead>
                 <tbody>{productNames.map((name) => {
                   const selected = products.find((product) => product.productId === productMappings[name]);
                   return <tr key={name} className="border-t border-[#6A7D97]/20">
@@ -205,25 +310,25 @@ export default function ExcelConverter() {
                     <td className="px-4 py-3">
                       <select value={productMappings[name] ?? ""} onChange={(event) => setProductMappings((current) => ({ ...current, [name]: event.target.value }))} className={`${inputClass} w-full max-w-[300px]`}>
                         <option value="">Select a product</option>
-                        {products.map((product) => <option key={product.productId} value={product.productId}>{product.name}{product.productNumber !== undefined ? ` · ${product.productNumber}` : " · no code"}</option>)}
+                        {products.filter((product) => product.addToWebsiteData === true).map((product) => <option key={product.productId} value={product.productId}>{product.websiteName || product.name}{product.odooId ? ` · ${product.odooId}` : " · no Odoo ID"}</option>)}
                       </select>
                     </td>
-                    <td className="px-4 py-3 tabular-nums">{selected?.productNumber ?? <span className="text-[#b4493a]">No code assigned</span>}</td>
+                    <td className="px-4 py-3 tabular-nums">{selected?.odooId || <span className="text-[#b4493a]">No Odoo ID assigned</span>}</td>
                     <td className="px-4 py-3 text-right">{selected ? <Link to={`/dashboard/products/${encodeURIComponent(selected.productId)}/edit`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[#2563EB] hover:bg-[#2563EB]/10"><Pencil size={13} /> Edit</Link> : <Link to="/dashboard/products/new" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[#2563EB] hover:bg-[#2563EB]/10"><PackagePlus size={14} /> Add</Link>}</td>
                   </tr>;
                 })}</tbody>
               </table>
             </div>
-            <p className="mt-3 inline-flex items-center gap-2 text-[12px] text-[#6A7D97]"><Check size={15} className="text-[#2563EB]" /> {mappedCount} of {productNames.length} product names have a saved code.</p>
+            <p className="mt-3 inline-flex items-center gap-2 text-[12px] text-[#6A7D97]"><Check size={15} className="text-[#2563EB]" /> {mappedCount} of {productNames.length} product names are matched with an Odoo ID.</p>
           </div>
 
           <div className={panelClass}>
             <div>
               <h3 className="text-[16px] font-semibold">3. Download converted data</h3>
-              <p className="mt-1 text-[12px] text-[#6A7D97]">The output layouts will be matched to your sales and customer Excel samples.</p>
+              <p className="mt-1 text-[12px] text-[#6A7D97]">Sales export uses your 10-column layout. Customer export will be added when its format is provided.</p>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {["Sales data", "Customer data"].map((format) => <button key={format} type="button" disabled className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left opacity-60" title="Upload the sample Excel formats to enable export"><span><span className="block text-[13px] font-semibold">{format}</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Waiting for the sample format</span></span><Download size={17} /></button>)}
+              <button type="button" onClick={() => void downloadSalesData()} disabled={!workbook} className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left hover:border-[#2563EB]/50 disabled:cursor-not-allowed disabled:opacity-50"><span><span className="block text-[13px] font-semibold">Sales data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Export one row per product line</span></span><Download size={17} /></button><button type="button" disabled className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left opacity-60" title="Customer data format is not configured yet"><span><span className="block text-[13px] font-semibold">Customer data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Waiting for the customer format</span></span><Download size={17} /></button>
             </div>
           </div>
         </>}
