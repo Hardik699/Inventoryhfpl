@@ -15,6 +15,7 @@ const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Ord
 const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
 const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+const normalizeProductName = (name: string) => name.toLocaleLowerCase().replace(/\bgrams?\b|\bgms?\b/g, "g").replace(/[^a-z0-9]/g, "");
 const headerAliases: Record<string, string[]> = {
   "Dispatch Date": ["Dispatch Date", "Manual Dispatch Date", "Booking Date"],
   "Source Document": ["Source Document", "Booking Number"],
@@ -210,9 +211,9 @@ export default function ExcelConverter() {
     setProductMappings((current) => {
       const next = { ...current };
       for (const name of names) {
-        const normalizedName = name.trim().toLocaleLowerCase();
-        const product = products.find((item) => item.addToWebsiteData === true && [item.websiteName, item.odooId, item.name].some((value) => value?.trim().toLocaleLowerCase() === normalizedName) && item.odooId?.trim());
-        if (product) next[name] = product.productId;
+        const normalizedName = normalizeProductName(name);
+        const matches = products.filter((item) => item.addToWebsiteData === true && item.odooId?.trim() && [item.websiteName, item.odooId, item.name].some((value) => value && normalizeProductName(value) === normalizedName));
+        if (matches.length === 1) next[name] = matches[0].productId;
       }
       return next;
     });
