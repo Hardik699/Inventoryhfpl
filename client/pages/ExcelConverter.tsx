@@ -12,6 +12,8 @@ type Product = {
 };
 
 const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
+const customerFields = [["Display Name", "Booking Name"], ["Street", "Address"], ["Area", "Area"], ["Zone", "Zone"], ["Contact Type", "Customer Type"], ["Email", "Email"], ["Phone", "Mobile Number"], ["GSTIN", "GST IN"]] as const;
+const customerHeaders = customerFields.map(([header]) => header);
 const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
 const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
 const exportSalesperson = "HANURAM FOODS PRIVATE LIMITED";
@@ -325,6 +327,58 @@ export default function ExcelConverter() {
     }
   }
 
+  async function downloadCustomerData() {
+    if (!workbook) return;
+    setError("");
+    setUnmatchedProducts([]);
+    const sourceIndexes = customerFields.map(([, source]) => workbook.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(source)));
+    const missingFields: string[] = customerFields.filter(([, source], index) => source !== "Mobile Number" && sourceIndexes[index] < 0).map(([, source]) => source);
+    const alternatePhoneIndex = workbook.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader("Alternate Number"));
+    const phoneIndex = sourceIndexes[6];
+    if (phoneIndex < 0 && alternatePhoneIndex < 0) missingFields.push("Mobile Number or Alternate Number");
+    if (missingFields.length) {
+      setError(`Customer export is missing columns: ${missingFields.join(", ")}.`);
+      return;
+    }
+
+    const customerRows = new Map<string, string[]>();
+    for (const row of workbook.rows) {
+      const name = row[sourceIndexes[0]]?.trim() ?? "";
+      const key = normalizeProductName(name);
+      if (!key) continue;
+      const values = customerFields.map(([, source], index) => source === "Mobile Number"
+        ? row[phoneIndex]?.trim() || row[alternatePhoneIndex]?.trim() || ""
+        : row[sourceIndexes[index]]?.trim() ?? "");
+      const existing = customerRows.get(key);
+      if (!existing) customerRows.set(key, values);
+      else values.forEach((value, index) => { if (!existing[index] && value) existing[index] = value; });
+    }
+    if (!customerRows.size) {
+      setError("No customer names were found in the Booking Name column.");
+      return;
+    }
+
+    try {
+      const { default: ExcelJS } = await import("exceljs");
+      const output = new ExcelJS.Workbook();
+      const sheet = output.addWorksheet("Customer Data");
+      sheet.addRow(customerHeaders);
+      customerRows.forEach((row) => sheet.addRow(row));
+      sheet.getRow(1).font = { bold: true };
+      sheet.columns = [{ width: 36 }, { width: 48 }, { width: 20 }, { width: 18 }, { width: 18 }, { width: 32 }, { width: 20 }, { width: 22 }];
+      const buffer = await output.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${workbook.fileName.replace(/\.xlsx$/i, "")}_customer_data.xlsx`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "Couldn't export customer data.");
+    }
+  }
+
   return (
     <InventoryLayout>
       <section className="space-y-6 p-4 sm:p-6 lg:p-8">
@@ -401,10 +455,10 @@ export default function ExcelConverter() {
           <div className={panelClass}>
             <div>
               <h3 className="text-[16px] font-semibold">3. Download converted data</h3>
-              <p className="mt-1 text-[12px] text-[#6A7D97]">Sales export uses your 10-column layout. Customer export will be added when its format is provided.</p>
+              <p className="mt-1 text-[12px] text-[#6A7D97]">Download sales rows or the customer list using your supplied formats.</p>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => void downloadSalesData()} disabled={!workbook} className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left hover:border-[#2563EB]/50 disabled:cursor-not-allowed disabled:opacity-50"><span><span className="block text-[13px] font-semibold">Sales data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Export one row per product line</span></span><Download size={17} /></button><button type="button" disabled className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left opacity-60" title="Customer data format is not configured yet"><span><span className="block text-[13px] font-semibold">Customer data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Waiting for the customer format</span></span><Download size={17} /></button>
+              <button type="button" onClick={() => void downloadSalesData()} disabled={!workbook} className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left hover:border-[#2563EB]/50 disabled:cursor-not-allowed disabled:opacity-50"><span><span className="block text-[13px] font-semibold">Sales data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">Export one row per product line</span></span><Download size={17} /></button><button type="button" onClick={() => void downloadCustomerData()} disabled={!workbook} className="flex min-h-16 items-center justify-between rounded-xl border border-[#6A7D97]/25 px-4 text-left hover:border-[#2563EB]/50 disabled:cursor-not-allowed disabled:opacity-50"><span><span className="block text-[13px] font-semibold">Customer data</span><span className="mt-1 block text-[11px] text-[#6A7D97]">One row per unique Booking Name</span></span><Download size={17} /></button>
             </div>
           </div>
         </>}
