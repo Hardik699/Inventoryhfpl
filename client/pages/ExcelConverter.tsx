@@ -14,6 +14,7 @@ type Product = {
 const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
 const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
 const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
+const exportSalesperson = "HANURAM FOODS PRIVATE LIMITED";
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 const normalizeProductName = (name: string) => name.toLocaleLowerCase().replace(/\bgrams?\b|\bgms?\b/g, "g").replace(/[^a-z0-9]/g, "");
 const headerAliases: Record<string, string[]> = {
@@ -40,7 +41,7 @@ function findHeaderIndex(headers: string[], target: string): number {
 function excelDate(value: string): Date | string {
   const match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(value.trim());
   if (!match) return value;
-  return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+  return new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1])));
 }
 
 function excelNumber(value: string): number | string {
@@ -271,7 +272,7 @@ export default function ExcelConverter() {
           orderValues.get("Customer")!,
           orderValues.get("Order Type")!,
           excelDate(orderValues.get("Delivery Date")!),
-          orderValues.get("Salesperson")!,
+          exportSalesperson,
           selected.odooId.trim(),
           line.quantity,
           "Units",
