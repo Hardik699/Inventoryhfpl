@@ -11,11 +11,11 @@ type Product = {
   odooId?: string;
 };
 
-const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
+const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Warehouse", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
 const customerFields = [["Display Name", "Booking Name"], ["Street", "Address"], ["Area", "Area"], ["Zone", "Zone"], ["Contact Type", "Customer Type"], ["Email", "Email"], ["Phone", "Mobile Number"], ["GSTIN", "GST IN"]] as const;
 const customerHeaders = customerFields.map(([header]) => header);
-const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
-const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
+const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Warehouse", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
+const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Warehouse", "Order Type", "Delivery Date", "Salesperson"];
 const exportSalesperson = "HANURAM FOODS PRIVATE LIMITED";
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 const normalizeProductName = (name: string) => name.toLocaleLowerCase().replace(/\bgrams?\b|\bgms?\b/g, "g").replace(/[^a-z0-9]/g, "");
@@ -23,6 +23,7 @@ const headerAliases: Record<string, string[]> = {
   "Dispatch Date": ["Dispatch Date", "Manual Dispatch Date", "Booking Date"],
   "Source Document": ["Source Document", "Booking Number"],
   Customer: ["Customer", "Booking Name", "Customer Name"],
+  Warehouse: ["Warehouse", "Address"],
   "Order Type": ["Order Type", "Delivery Type"],
   Salesperson: ["Salesperson", "Created By"],
   "Order Lines/Product": ["Order Lines/Product", "Product Name", "Product"],
@@ -275,11 +276,13 @@ export default function ExcelConverter() {
           missingProducts.push(`Excel row ${workbook.rowNumbers[index]}: ${line.name}`);
           continue;
         }
+        const warehouse = /pickup/i.test(orderValues.get("Order Type")!) ? orderValues.get("Warehouse")! : "";
         exportRows.push([
           orderHasExportedLine ? "" : nextOrderId,
           orderHasExportedLine ? "" : excelDate(orderValues.get("Dispatch Date")!),
           orderHasExportedLine ? "" : orderValues.get("Source Document")!,
           orderHasExportedLine ? "" : orderValues.get("Customer")!,
+          orderHasExportedLine ? "" : warehouse,
           orderHasExportedLine ? "" : orderValues.get("Order Type")!,
           orderHasExportedLine ? "" : excelDate(orderValues.get("Delivery Date")!),
           orderHasExportedLine ? "" : exportSalesperson,
@@ -309,7 +312,7 @@ export default function ExcelConverter() {
       sheet.addRow(salesHeaders);
       exportRows.forEach((row) => sheet.addRow(row));
       sheet.getRow(1).font = { bold: true };
-      sheet.columns = [{ width: 8 }, { width: 16 }, { width: 22 }, { width: 32 }, { width: 20 }, { width: 16 }, { width: 34 }, { width: 22 }, { width: 20 }, { width: 18 }];
+      sheet.columns = [{ width: 8 }, { width: 16 }, { width: 22 }, { width: 32 }, { width: 28 }, { width: 20 }, { width: 16 }, { width: 34 }, { width: 22 }, { width: 20 }, { width: 18 }];
       for (const header of ["Dispatch Date", "Delivery Date"]) {
         const columnIndex = salesHeaders.indexOf(header) + 1;
         sheet.getColumn(columnIndex).numFmt = "dd/mm/yyyy";
