@@ -246,10 +246,16 @@ export default function ExcelConverter() {
     const orderValues = new Map(orderHeaders.map((header) => [header, ""]));
     const exportRows: (string | number | Date)[][] = [];
     const missingProducts: string[] = [];
+    let activeSourceDocument = "";
+    let orderHasExportedLine = false;
 
     workbook.rows.forEach((row, index) => {
       const sourceDocument = row[orderIndexes.get("Source Document")!]?.trim() ?? "";
-      if (sourceDocument) for (const header of orderHeaders) orderValues.set(header, "");
+      if (sourceDocument && sourceDocument !== activeSourceDocument) {
+        activeSourceDocument = sourceDocument;
+        orderHasExportedLine = false;
+        for (const header of orderHeaders) orderValues.set(header, "");
+      }
       for (const header of orderHeaders) {
         const value = header === "Dispatch Date"
           ? row[orderIndexes.get(header)!]?.trim() || row[bookingDateIndex]?.trim() || ""
@@ -268,8 +274,8 @@ export default function ExcelConverter() {
         exportRows.push([
           exportRows.length + 1,
           excelDate(orderValues.get("Dispatch Date")!),
-          orderValues.get("Source Document")!,
-          orderValues.get("Customer")!,
+          orderHasExportedLine ? "" : orderValues.get("Source Document")!,
+          orderHasExportedLine ? "" : orderValues.get("Customer")!,
           orderValues.get("Order Type")!,
           excelDate(orderValues.get("Delivery Date")!),
           exportSalesperson,
@@ -277,6 +283,7 @@ export default function ExcelConverter() {
           line.quantity,
           "Units",
         ]);
+        orderHasExportedLine = true;
       }
     });
 
