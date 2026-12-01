@@ -15,6 +15,13 @@ const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Ord
 const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 
+function findHeaderIndex(headers: string[], target: string): number {
+  const normalizedTarget = normalizeHeader(target);
+  const targetParts = target.split("/");
+  const aliases = target.startsWith("Order Lines/") ? [normalizedTarget, normalizeHeader(targetParts[targetParts.length - 1] ?? ""), ...(target.endsWith("/Quantity") ? ["qty"] : [])] : [normalizedTarget];
+  return headers.findIndex((header) => aliases.includes(normalizeHeader(header)));
+}
+
 function excelDate(value: string): Date | string {
   const match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(value.trim());
   if (!match) return value;
@@ -137,17 +144,21 @@ export default function ExcelConverter() {
       let headers: string[] = [];
       let bestHeaderScore = 0;
       const columnCount = sheet.columnCount;
-      for (let rowNumber = 1; rowNumber <= Math.min(20, sheet.rowCount); rowNumber += 1) {
+      for (let rowNumber = 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
         const headerRow = sheet.getRow(rowNumber);
         const candidate = Array.from({ length: columnCount }, (_, index) => cellText(headerRow.getCell(index + 1).value).trim() || `Column ${index + 1}`);
-        const score = salesHeaders.filter((header) => candidate.some((value) => normalizeHeader(value) === normalizeHeader(header))).length;
+        const score = salesHeaders.filter((header) => findHeaderIndex(candidate, header) >= 0).length;
         if (score > bestHeaderScore) {
           bestHeaderScore = score;
           headerRowNumber = rowNumber;
           headers = candidate;
         }
       }
-      if (bestHeaderScore < 4) throw new Error("Couldn’t find the sales header row. Make sure the workbook contains the sales columns you provided.");
+      if (bestHeaderScore < 4) {
+        const missingHeaders = salesHeaders.filter((header) => findHeaderIndex(headers, header) < 0);
+        const detectedHeaders = headers.filter((header) => !/^Column \\d+$/.test(header));
+        throw new Error(`Couldn’t identify the sales header row. Missing columns: ${missingHeaders.join(", ")}. Detected: ${detectedHeaders.join(", ") || "no column names"}.`);
+      }
       const rows: string[][] = [];
       const rowNumbers: number[] = [];
       sheet.eachRow((row, rowNumber) => {
@@ -190,8 +201,8 @@ export default function ExcelConverter() {
       setError("Choose the product column before exporting.");
       return;
     }
-    const headerIndexes = new Map(workbook.headers.map((header, index) => [normalizeHeader(header), index]));
-    const missingHeaders = salesHeaders.filter((header) => !headerIndexes.has(normalizeHeader(header)));
+    const headerIndexes = new Map(salesHeaders.map((header) => [normalizeHeader(header), findHeaderIndex(workbook.headers, header)]));
+    const missingHeaders = salesHeaders.filter((header) => headerIndexes.get(normalizeHeader(header)) === -1);
     if (missingHeaders.length) {
       setError(`Required columns are missing from the master workbook: ${missingHeaders.join(", ")}.`);
       return;
