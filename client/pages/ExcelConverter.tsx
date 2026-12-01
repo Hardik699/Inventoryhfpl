@@ -12,14 +12,28 @@ type Product = {
 };
 
 const salesHeaders = ["ID", "Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Product", "Order Lines/Quantity", "Order Lines/Unit"];
+const sourceHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson", "Order Lines/Quantity"];
 const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Order Type", "Delivery Date", "Salesperson"];
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+const headerAliases: Record<string, string[]> = {
+  "Dispatch Date": ["Dispatch Date", "Manual Dispatch Date", "Booking Date"],
+  "Source Document": ["Source Document", "Booking Number"],
+  Customer: ["Customer", "Booking Name", "Customer Name"],
+  "Order Type": ["Order Type", "Delivery Type"],
+  Salesperson: ["Salesperson", "Created By"],
+  "Order Lines/Product": ["Order Lines/Product", "Product Name", "Product"],
+  "Order Lines/Quantity": ["Order Lines/Quantity", "Quantity", "Qnty", "Qty"],
+  "Order Lines/Unit": ["Order Lines/Unit", "Unit"],
+};
+
+type ProductGroup = { name: string; quantityIndex: number };
 
 function findHeaderIndex(headers: string[], target: string): number {
-  const normalizedTarget = normalizeHeader(target);
-  const targetParts = target.split("/");
-  const aliases = target.startsWith("Order Lines/") ? [normalizedTarget, normalizeHeader(targetParts[targetParts.length - 1] ?? ""), ...(target.endsWith("/Quantity") ? ["qty"] : [])] : [normalizedTarget];
-  return headers.findIndex((header) => aliases.includes(normalizeHeader(header)));
+  for (const alias of headerAliases[target] ?? [target]) {
+    const index = headers.findIndex((header) => normalizeHeader(header) === normalizeHeader(alias));
+    if (index >= 0) return index;
+  }
+  return -1;
 }
 
 function excelDate(value: string): Date | string {
@@ -40,6 +54,7 @@ type WorkbookData = {
   headers: string[];
   rows: string[][];
   rowNumbers: number[];
+  productGroups: ProductGroup[];
 };
 
 const panelClass = "rounded-2xl border border-[#6A7D97]/30 bg-white p-5 shadow-sm sm:p-6";
@@ -113,7 +128,11 @@ export default function ExcelConverter() {
   }, [navigate]);
 
   const productNames = useMemo(() => {
-    if (!workbook || productColumn === null) return [];
+    if (!workbook) return [];
+    if (workbook.productGroups.length) {
+      return [...new Set(workbook.productGroups.filter((group) => workbook.rows.some((row) => Number(row[group.quantityIndex]) > 0)).map((group) => group.name))].sort((a, b) => a.localeCompare(b));
+    }
+    if (productColumn === null) return [];
     return [...new Set(workbook.rows.map((row) => row[productColumn]?.trim() ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
   }, [workbook, productColumn]);
 
@@ -147,7 +166,7 @@ export default function ExcelConverter() {
       for (let rowNumber = 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
         const headerRow = sheet.getRow(rowNumber);
         const candidate = Array.from({ length: columnCount }, (_, index) => cellText(headerRow.getCell(index + 1).value).trim() || `Column ${index + 1}`);
-        const score = salesHeaders.filter((header) => findHeaderIndex(candidate, header) >= 0).length;
+        const score = sourceHeaders.filter((header) => findHeaderIndex(candidate, header) >= 0).length;
         if (score > bestHeaderScore) {
           bestHeaderScore = score;
           headerRowNumber = rowNumber;
@@ -155,10 +174,16 @@ export default function ExcelConverter() {
         }
       }
       if (bestHeaderScore < 4) {
-        const missingHeaders = salesHeaders.filter((header) => findHeaderIndex(headers, header) < 0);
+        const missingHeaders = sourceHeaders.filter((header) => findHeaderIndex(headers, header) < 0);
         const detectedHeaders = headers.filter((header) => !/^Column \\d+$/.test(header));
         throw new Error(`Couldn’t identify the sales header row. Missing columns: ${missingHeaders.join(", ")}. Detected: ${detectedHeaders.join(", ") || "no column names"}.`);
       }
+      const productHeaderRow = headerRowNumber > 1 ? sheet.getRow(headerRowNumber - 1) : null;
+      const productGroups = headers.flatMap((header, columnIndex) => {
+        if (!["qnty", "qty", "quantity"].includes(normalizeHeader(header))) return [];
+        const name = productHeaderRow ? cellText(productHeaderRow.getCell(columnIndex + 1).value).trim() : "";
+        return name ? [{ name, quantityIndex: columnIndex }] : [];
+      });
       const rows: string[][] = [];
       const rowNumbers: number[] = [];
       sheet.eachRow((row, rowNumber) => {
@@ -167,8 +192,12 @@ export default function ExcelConverter() {
         rowNumbers.push(rowNumber);
       });
       if (rows.length === 0) throw new Error("No data rows found below the sales header row.");
-      setProductColumn(findProductColumn(headers, rows, products));
-      setWorkbook({ fileName: file.name, headers, rows, rowNumbers });
+      const productColumn = productGroups.length ? null : findProductColumn(headers, rows, products);
+      if (!productGroups.length && headers.some((header) => ["qnty", "qty", "quantity"].includes(normalizeHeader(header)))) {
+        throw new Error("Found quantity columns, but no product names in the row above them. Make sure each product group has a name above its Qnty column.");
+      }
+      setProductColumn(productColumn);
+      setWorkbook({ fileName: file.name, headers, rows, rowNumbers, productGroups });
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : "Couldn't read this Excel file.");
     } finally {
@@ -197,21 +226,21 @@ export default function ExcelConverter() {
     if (!workbook) return;
     setError("");
     setUnmatchedProducts([]);
-    if (productColumn === null) {
+    if (productColumn === null && workbook.productGroups.length === 0) {
       setError("Choose the product column before exporting.");
       return;
     }
-    const headerIndexes = new Map(salesHeaders.map((header) => [normalizeHeader(header), findHeaderIndex(workbook.headers, header)]));
-    const missingHeaders = salesHeaders.filter((header) => headerIndexes.get(normalizeHeader(header)) === -1);
+    const headerIndexes = new Map(sourceHeaders.map((header) => [normalizeHeader(header), findHeaderIndex(workbook.headers, header)]));
+    const missingHeaders = sourceHeaders.filter((header) => headerIndexes.get(normalizeHeader(header)) === -1);
     if (missingHeaders.length) {
       setError(`Required columns are missing from the master workbook: ${missingHeaders.join(", ")}.`);
       return;
     }
 
     const orderIndexes = new Map(orderHeaders.map((header) => [header, headerIndexes.get(normalizeHeader(header))!]));
-    const productIndex = headerIndexes.get(normalizeHeader("Order Lines/Product"))!;
+    const bookingDateIndex = workbook.headers.findIndex((header) => normalizeHeader(header) === normalizeHeader("Booking Date"));
+    const productIndex = headerIndexes.get(normalizeHeader("Order Lines/Product")) ?? findHeaderIndex(workbook.headers, "Order Lines/Product");
     const quantityIndex = headerIndexes.get(normalizeHeader("Order Lines/Quantity"))!;
-    const unitIndex = headerIndexes.get(normalizeHeader("Order Lines/Unit"))!;
     const orderValues = new Map(orderHeaders.map((header) => [header, ""]));
     const exportRows: (string | number | Date)[][] = [];
     const missingProducts: string[] = [];
@@ -220,28 +249,33 @@ export default function ExcelConverter() {
       const sourceDocument = row[orderIndexes.get("Source Document")!]?.trim() ?? "";
       if (sourceDocument) for (const header of orderHeaders) orderValues.set(header, "");
       for (const header of orderHeaders) {
-        const value = row[orderIndexes.get(header)!]?.trim() ?? "";
+        const value = header === "Dispatch Date"
+          ? row[orderIndexes.get(header)!]?.trim() || row[bookingDateIndex]?.trim() || ""
+          : row[orderIndexes.get(header)!]?.trim() ?? "";
         if (value) orderValues.set(header, value);
       }
-      const sourceName = row[productIndex]?.trim() ?? "";
-      if (!sourceName) return;
-      const selected = products.find((product) => product.productId === productMappings[sourceName]);
-      if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
-        missingProducts.push(`Excel row ${workbook.rowNumbers[index]}: ${sourceName}`);
-        return;
+      const productLines = workbook.productGroups.length
+        ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && line.quantity > 0)
+        : [{ name: row[productIndex]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "");
+      for (const line of productLines) {
+        const selected = products.find((product) => product.productId === productMappings[line.name]);
+        if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
+          missingProducts.push(`Excel row ${workbook.rowNumbers[index]}: ${line.name}`);
+          continue;
+        }
+        exportRows.push([
+          exportRows.length + 1,
+          excelDate(orderValues.get("Dispatch Date")!),
+          orderValues.get("Source Document")!,
+          orderValues.get("Customer")!,
+          orderValues.get("Order Type")!,
+          excelDate(orderValues.get("Delivery Date")!),
+          orderValues.get("Salesperson")!,
+          selected.odooId.trim(),
+          line.quantity,
+          "Units",
+        ]);
       }
-      exportRows.push([
-        exportRows.length + 1,
-        excelDate(orderValues.get("Dispatch Date")!),
-        orderValues.get("Source Document")!,
-        orderValues.get("Customer")!,
-        orderValues.get("Order Type")!,
-        excelDate(orderValues.get("Delivery Date")!),
-        orderValues.get("Salesperson")!,
-        selected.odooId.trim(),
-        excelNumber(row[quantityIndex] ?? ""),
-        row[unitIndex]?.trim() ?? "",
-      ]);
     });
 
     if (missingProducts.length) {
@@ -297,7 +331,7 @@ export default function ExcelConverter() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h3 className="text-[16px] font-semibold">1. Upload your Excel file</h3>
-              <p className="mt-1 text-[12px] text-[#6A7D97]">The workbook is read in your browser. Choose the sheet’s product-name column below.</p>
+              <p className="mt-1 text-[12px] text-[#6A7D97]">The workbook is read in your browser. Product names are detected from the column or repeated product groups.</p>
             </div>
             <input ref={fileInput} type="file" className="sr-only" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void readFile(event.target.files?.[0])} />
             <button type="button" disabled={readingFile || loadingProducts} onClick={() => fileInput.current?.click()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-[13px] font-medium text-white hover:bg-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50">
@@ -309,24 +343,24 @@ export default function ExcelConverter() {
             <FileSpreadsheet size={18} className="text-[#2563EB]" />
             <span className="max-w-full break-all font-medium">{workbook.fileName}</span>
             <span className="text-[#6A7D97]">{workbook.rows.length.toLocaleString()} rows</span>
-            <label className="ml-auto flex items-center gap-2 text-[12px] font-medium">
+            {workbook.productGroups.length ? <span className="ml-auto text-[12px] font-medium">Detected {workbook.productGroups.length} product groups</span> : <label className="ml-auto flex items-center gap-2 text-[12px] font-medium">
               Product name column
               <select value={productColumn ?? ""} onChange={(event) => { setProductColumn(event.target.value === "" ? null : Number(event.target.value)); setProductMappings({}); }} className={inputClass}>
                 <option value="">Choose a column</option>
                 {workbook.headers.map((header, index) => <option key={`${header}-${index}`} value={index}>{header}</option>)}
               </select>
-            </label>
+            </label>}
           </div>}
         </div>
 
-        {workbook && productColumn === null && <p className="rounded-xl border border-[#F5C15D]/40 bg-[#F5C15D]/10 px-4 py-3 text-[13px] text-[#8a6418]">Choose the column that contains product names to continue. We couldn’t safely identify it from this workbook.</p>}
+        {workbook && productColumn === null && workbook.productGroups.length === 0 && <p className="rounded-xl border border-[#F5C15D]/40 bg-[#F5C15D]/10 px-4 py-3 text-[13px] text-[#8a6418]">Choose the column that contains product names to continue. We couldn’t safely identify it from this workbook.</p>}
 
-        {workbook && productColumn !== null && <>
+        {workbook && (productColumn !== null || workbook.productGroups.length > 0) && <>
           <div className={panelClass}>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h3 className="text-[16px] font-semibold">2. Match products to codes</h3>
-                <p className="mt-1 text-[12px] text-[#6A7D97]">Match each item to a product enabled for website data. Its Odoo ID will be exported.</p>
+                <p className="mt-1 text-[12px] text-[#6A7D97]">Match each detected product name to its Website Name and Odoo ID. The Odoo ID will be exported.</p>
               </div>
               <Link to="/dashboard/products" className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#6A7D97]/30 px-3 text-[12px] font-medium hover:bg-[#F1F5F9]"><Pencil size={14} /> Manage products</Link>
             </div>
