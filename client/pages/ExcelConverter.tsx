@@ -289,9 +289,10 @@ export default function ExcelConverter() {
           continue;
         }
         const sourceWarehouse = orderValues.get("Warehouse")!;
-        const warehouse = /pickup/i.test(orderValues.get("Order Type")!)
+        const orderType = orderValues.get("Order Type")!;
+        const warehouse = /pickup/i.test(orderType)
           ? warehouseNames[normalizeProductName(sourceWarehouse)] ?? sourceWarehouse
-          : "";
+          : /delivery/i.test(orderType) ? "Kachiya Patel Wadi" : "";
         const exportedQuantity = isTotalDiscount(line.name) && typeof line.quantity === "number" ? -Math.abs(line.quantity) : line.quantity;
         exportRows.push([
           orderHasExportedLine ? "" : nextOrderId,
