@@ -19,6 +19,7 @@ const orderHeaders = ["Dispatch Date", "Source Document", "Customer", "Warehouse
 const exportSalesperson = "HANURAM FOODS PRIVATE LIMITED";
 const normalizeHeader = (header: string) => header.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 const normalizeProductName = (name: string) => name.toLocaleLowerCase().replace(/\bgrams?\b|\bgms?\b/g, "g").replace(/[^a-z0-9]/g, "");
+const isTotalDiscount = (name: string) => normalizeProductName(name) === "totaldiscount";
 const warehouseNames: Record<string, string> = {
   [normalizeProductName("GIDC-MAKARPURA")]: "Vimal Fire",
   [normalizeProductName("Kachiya Patel Wadi")]: "Kachiya Patel Wadi",
@@ -274,7 +275,7 @@ export default function ExcelConverter() {
         if (value) orderValues.set(header, value);
       }
       const productLines = workbook.productGroups.length
-        ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && line.quantity > 0)
+        ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && (isTotalDiscount(line.name) ? line.quantity !== 0 : line.quantity > 0))
         : [{ name: row[productColumn!]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "");
       for (const line of productLines) {
         const selected = products.find((product) => product.productId === productMappings[line.name]);
@@ -286,6 +287,7 @@ export default function ExcelConverter() {
         const warehouse = /pickup/i.test(orderValues.get("Order Type")!)
           ? warehouseNames[normalizeProductName(sourceWarehouse)] ?? sourceWarehouse
           : "";
+        const exportedQuantity = isTotalDiscount(line.name) && typeof line.quantity === "number" ? -Math.abs(line.quantity) : line.quantity;
         exportRows.push([
           orderHasExportedLine ? "" : nextOrderId,
           orderHasExportedLine ? "" : excelDate(orderValues.get("Dispatch Date")!),
@@ -296,7 +298,7 @@ export default function ExcelConverter() {
           orderHasExportedLine ? "" : excelDate(orderValues.get("Delivery Date")!),
           orderHasExportedLine ? "" : exportSalesperson,
           selected.odooId.trim(),
-          line.quantity,
+          exportedQuantity,
           "Units",
         ]);
         if (!orderHasExportedLine) nextOrderId += 1;
