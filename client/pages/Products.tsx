@@ -71,12 +71,14 @@ function OptionSelect({
   options,
   onChange,
   onAdd,
+  required,
 }: {
   kind: OptionKind;
   value: string;
   options: string[];
   onChange: (value: string) => void;
   onAdd: (value: string) => Promise<void>;
+  required: boolean;
 }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
@@ -98,13 +100,13 @@ function OptionSelect({
 
   return (
     <div>
-      <label className={labelClass}>{kind === "unit" ? "Unit" : kind[0].toUpperCase() + kind.slice(1)}</label>
+      <label className={labelClass}>{kind === "unit" ? "Unit" : kind[0].toUpperCase() + kind.slice(1)} {required && <span className="text-[#F5C15D]">*</span>}</label>
       <div className="relative">
-        <select required value={adding ? "" : value} onChange={(event) => {
+        <select required={required} value={adding ? "" : value} onChange={(event) => {
           if (event.target.value === "__add_option__") { setAdding(true); onChange(""); }
           else { setAdding(false); onChange(event.target.value); }
         }} className={`${inputClass} appearance-none pr-10`}>
-          <option value="" disabled>Select {kind}</option>
+          <option value="" disabled={required}>Select {kind}{required ? "" : " (optional)"}</option>
           {options.map((option) => <option key={option} value={option}>{option}</option>)}
           <option value="__add_option__">+ Add a {kind}</option>
         </select>
@@ -261,12 +263,12 @@ export default function Products() {
               <div className="mb-5 rounded-xl border border-white/[0.07] bg-[#020B1F] px-3.5 py-3 sm:hidden"><p className="text-[9px] uppercase tracking-[0.15em] text-white/35">Product ID</p><p className="mt-1 font-mono text-[11px] text-[#2563EB]">{draft.productId || "Generating…"}</p></div>
               <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
                 <div className="sm:col-span-2"><label htmlFor="productName" className={labelClass}>Product name <span className="text-[#F5C15D]">*</span></label><input id="productName" required maxLength={100} value={draft.name} onChange={(event) => updateDraft("name", event.target.value)} placeholder="e.g. Organic green tea" className={inputClass} /></div>
-                <div><label htmlFor="productNumber" className={labelClass}>Product pain leb id {isAddPage && <span className="text-[#F5C15D]">*</span>}</label><input id="productNumber" required={isAddPage} min="1" step="1" type="number" value={draft.productNumber} onChange={(event) => updateDraft("productNumber", event.target.value)} placeholder="Enter a numeric product number" className={inputClass} /></div>
-                <OptionSelect kind="category" value={draft.category} options={options.category} onChange={(value) => updateDraft("category", value)} onAdd={(value) => addOption("category", value)} />
-                <div><label htmlFor="price" className={labelClass}>Price <span className="text-[#F5C15D]">*</span></label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id="price" required min="0" step="0.01" type="number" value={draft.price} onChange={(event) => updateDraft("price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>
-                <OptionSelect kind="variation" value={draft.variation} options={options.variation} onChange={(value) => updateDraft("variation", value)} onAdd={(value) => addOption("variation", value)} />
-                <div><label htmlFor="carton" className={labelClass}>Qty per carton <span className="text-[#F5C15D]">*</span></label><input id="carton" required min="1" step="1" type="number" value={draft.unitsPerCarton} onChange={(event) => updateDraft("unitsPerCarton", event.target.value)} placeholder="e.g. 20" className={inputClass} /></div>
-                <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} />
+                <div><label htmlFor="productNumber" className={labelClass}>Product pain leb id {isAddPage && !draft.addToWebsiteData && <span className="text-[#F5C15D]">*</span>}{draft.addToWebsiteData && <span className="text-[10px] font-normal text-white/35"> (optional)</span>}</label><input id="productNumber" required={isAddPage && !draft.addToWebsiteData} min="1" step="1" type="number" value={draft.productNumber} onChange={(event) => updateDraft("productNumber", event.target.value)} placeholder="Enter a numeric product number" className={inputClass} /></div>
+                <OptionSelect kind="category" value={draft.category} options={options.category} onChange={(value) => updateDraft("category", value)} onAdd={(value) => addOption("category", value)} required={!draft.addToWebsiteData} />
+                <div><label htmlFor="price" className={labelClass}>Price {!draft.addToWebsiteData && <span className="text-[#F5C15D]">*</span>}{draft.addToWebsiteData && <span className="text-[10px] font-normal text-white/35"> (optional)</span>}</label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id="price" required={!draft.addToWebsiteData} min="0" step="0.01" type="number" value={draft.price} onChange={(event) => updateDraft("price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>
+                <OptionSelect kind="variation" value={draft.variation} options={options.variation} onChange={(value) => updateDraft("variation", value)} onAdd={(value) => addOption("variation", value)} required={!draft.addToWebsiteData} />
+                <div><label htmlFor="carton" className={labelClass}>Qty per carton {!draft.addToWebsiteData && <span className="text-[#F5C15D]">*</span>}{draft.addToWebsiteData && <span className="text-[10px] font-normal text-white/35"> (optional)</span>}</label><input id="carton" required={!draft.addToWebsiteData} min="1" step="1" type="number" value={draft.unitsPerCarton} onChange={(event) => updateDraft("unitsPerCarton", event.target.value)} placeholder="e.g. 20" className={inputClass} /></div>
+                <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} required={!draft.addToWebsiteData} />
                 <div className="sm:col-span-2"><label htmlFor="weightGrams" className={labelClass}>Product weight <span className="text-[10px] font-normal text-white/35">(grams per unit)</span></label><div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center"><div className="relative"><input id="weightGrams" min="0" step="any" type="number" value={draft.weightGrams} onChange={(event) => updateDraft("weightGrams", event.target.value)} className={`${inputClass} pr-12`} /><span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] text-white/35">g</span></div><ArrowRight className="hidden text-white/25 sm:block" size={17} /><div className="flex h-12 items-center justify-between rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.06] px-3.5"><span className="flex items-center gap-2 text-[11px] text-white/45"><Weight size={14} /> Converted weight</span><span className="font-mono text-[13px] font-semibold text-[#2563EB]">{Number.isFinite(weightKg) ? Number(weightKg.toFixed(3)).toString() : "0"} kg</span></div></div><p className="mt-1.5 text-[10px] text-white/30">Weight converts automatically: 500 g = 0.5 kg.</p></div>
               <label htmlFor="addToTemplate" className="mt-5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.08] bg-[#020B1F] px-4 py-3.5 transition hover:border-[#2563EB]/25"><span><span className="block text-[11px] font-semibold text-white/75">Add to template</span><span className="mt-1 block text-[10px] text-white/35">Save this product as a reusable template.</span></span><input id="addToTemplate" type="checkbox" role="switch" checked={draft.addToTemplate} onChange={(event) => setDraft((current) => ({ ...current, addToTemplate: event.target.checked }))} className="peer sr-only" /><span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#2563EB] peer-checked:after:translate-x-5 peer-checked:after:bg-[#020B1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2563EB]/50" /></label>
               <label htmlFor="addToWebsiteData" className="mt-3 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.08] bg-[#020B1F] px-4 py-3.5 transition hover:border-[#2563EB]/25"><span><span className="block text-[11px] font-semibold text-white/75">Add to website data</span><span className="mt-1 block text-[10px] text-white/35">Include this product in website exports.</span></span><input id="addToWebsiteData" type="checkbox" role="switch" checked={draft.addToWebsiteData} onChange={(event) => setDraft((current) => ({ ...current, addToWebsiteData: event.target.checked }))} className="peer sr-only" /><span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#2563EB] peer-checked:after:translate-x-5 peer-checked:after:bg-[#020B1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2563EB]/50" /></label>

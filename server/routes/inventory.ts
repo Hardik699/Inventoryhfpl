@@ -592,17 +592,18 @@ function closingStockId() {
 }
 
 function validProduct(body: Record<string, unknown>) {
+  const websiteOnly = body.addToWebsiteData === true;
   return (
     typeof body.productId === "string" && /^PRD-\d{4}-[A-F0-9]{12}$/.test(body.productId) &&
     (body.productNumber === undefined || body.productNumber === null || (typeof body.productNumber === "number" && Number.isSafeInteger(body.productNumber) && body.productNumber > 0)) &&
     typeof body.name === "string" && body.name.trim().length > 0 && body.name.trim().length <= 100 &&
-    typeof body.category === "string" && body.category.trim().length > 0 &&
-    typeof body.variation === "string" && body.variation.trim().length > 0 &&
-    typeof body.unit === "string" && body.unit.trim().length > 0 &&
-    typeof body.price === "number" && Number.isFinite(body.price) && body.price >= 0 &&
-    typeof body.unitsPerCarton === "number" && Number.isInteger(body.unitsPerCarton) && body.unitsPerCarton > 0 &&
+    (websiteOnly ? body.category === undefined || typeof body.category === "string" : typeof body.category === "string" && body.category.trim().length > 0) &&
+    (websiteOnly ? body.variation === undefined || typeof body.variation === "string" : typeof body.variation === "string" && body.variation.trim().length > 0) &&
+    (websiteOnly ? body.unit === undefined || typeof body.unit === "string" : typeof body.unit === "string" && body.unit.trim().length > 0) &&
+    (websiteOnly ? body.price === undefined || (typeof body.price === "number" && Number.isFinite(body.price) && body.price >= 0) : typeof body.price === "number" && Number.isFinite(body.price) && body.price >= 0) &&
+    (websiteOnly ? body.unitsPerCarton === undefined || (typeof body.unitsPerCarton === "number" && Number.isInteger(body.unitsPerCarton) && body.unitsPerCarton > 0) : typeof body.unitsPerCarton === "number" && Number.isInteger(body.unitsPerCarton) && body.unitsPerCarton > 0) &&
     (body.quantity === undefined || (typeof body.quantity === "number" && Number.isInteger(body.quantity) && body.quantity >= 0)) &&
-    typeof body.weightGrams === "number" && Number.isFinite(body.weightGrams) && body.weightGrams >= 0 &&
+    (websiteOnly ? body.weightGrams === undefined || (typeof body.weightGrams === "number" && Number.isFinite(body.weightGrams) && body.weightGrams >= 0) : typeof body.weightGrams === "number" && Number.isFinite(body.weightGrams) && body.weightGrams >= 0) &&
     (body.addToTemplate === undefined || typeof body.addToTemplate === "boolean") &&
     (body.addToWebsiteData === undefined || typeof body.addToWebsiteData === "boolean") &&
     (body.websiteName === undefined || (typeof body.websiteName === "string" && body.websiteName.trim().length <= 100)) &&
@@ -651,29 +652,29 @@ function duplicateProductMessage(error: unknown) {
 
 export const createProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || !validProduct(body) || typeof body.productNumber !== "number" || !Number.isSafeInteger(body.productNumber) || body.productNumber < 1) {
+  if (!body || typeof body !== "object" || !validProduct(body) || (body.addToWebsiteData !== true && (typeof body.productNumber !== "number" || !Number.isSafeInteger(body.productNumber) || body.productNumber < 1))) {
     response.status(400).json({ message: "Check the product details and try again." });
     return;
   }
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    if (!(await productOptionsExist(context.database, body))) {
+    if (body.addToWebsiteData !== true && !(await productOptionsExist(context.database, body))) {
       response.status(400).json({ message: "Select a saved category, variation, and unit." });
       return;
     }
     const product: InventoryProduct = {
       productId: body.productId as string,
-      productNumber: body.productNumber as number,
+      ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
       name: (body.name as string).trim(),
-      category: (body.category as string).trim(),
-      price: body.price as number,
-      variation: (body.variation as string).trim(),
-      unitsPerCarton: body.unitsPerCarton as number,
-      unit: (body.unit as string).trim(),
+      category: typeof body.category === "string" && body.category.trim() ? body.category.trim() : "General",
+      price: typeof body.price === "number" ? body.price : 0,
+      variation: typeof body.variation === "string" && body.variation.trim() ? body.variation.trim() : "Standard",
+      unitsPerCarton: typeof body.unitsPerCarton === "number" ? body.unitsPerCarton : 1,
+      unit: typeof body.unit === "string" && body.unit.trim() ? body.unit.trim() : "piece",
       quantity: typeof body.quantity === "number" ? body.quantity : 0,
-      weightGrams: body.weightGrams as number,
-      weightKg: (body.weightGrams as number) / 1000,
+      weightGrams: typeof body.weightGrams === "number" ? body.weightGrams : 0,
+      weightKg: (typeof body.weightGrams === "number" ? body.weightGrams : 0) / 1000,
       addToTemplate: body.addToTemplate === true,
       addToWebsiteData: body.addToWebsiteData === true,
       websiteName: typeof body.websiteName === "string" ? body.websiteName.trim() : "",
@@ -702,7 +703,7 @@ export const updateProduct: RequestHandler = async (request, response) => {
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    if (!(await productOptionsExist(context.database, body))) {
+    if (body.addToWebsiteData !== true && !(await productOptionsExist(context.database, body))) {
       response.status(400).json({ message: "Select a saved category, variation, and unit." });
       return;
     }
@@ -711,13 +712,13 @@ export const updateProduct: RequestHandler = async (request, response) => {
       { $set: {
         ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
         name: (body.name as string).trim(),
-        category: (body.category as string).trim(),
-        price: body.price as number,
-        variation: (body.variation as string).trim(),
-        unitsPerCarton: body.unitsPerCarton as number,
-        unit: (body.unit as string).trim(),
-        weightGrams: body.weightGrams as number,
-        weightKg: (body.weightGrams as number) / 1000,
+        category: typeof body.category === "string" && body.category.trim() ? body.category.trim() : "General",
+        price: typeof body.price === "number" ? body.price : 0,
+        variation: typeof body.variation === "string" && body.variation.trim() ? body.variation.trim() : "Standard",
+        unitsPerCarton: typeof body.unitsPerCarton === "number" ? body.unitsPerCarton : 1,
+        unit: typeof body.unit === "string" && body.unit.trim() ? body.unit.trim() : "piece",
+        weightGrams: typeof body.weightGrams === "number" ? body.weightGrams : 0,
+        weightKg: (typeof body.weightGrams === "number" ? body.weightGrams : 0) / 1000,
         addToTemplate: body.addToTemplate === true,
         addToWebsiteData: body.addToWebsiteData === true,
         websiteName: typeof body.websiteName === "string" ? body.websiteName.trim() : "",
