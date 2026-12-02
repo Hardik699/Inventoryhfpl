@@ -67,6 +67,7 @@ type WorkbookData = {
   rows: string[][];
   rowNumbers: number[];
   productGroups: ProductGroup[];
+  chargeGroups: ProductGroup[];
 };
 
 const panelClass = "rounded-2xl border border-[#6A7D97]/30 bg-white p-5 shadow-sm sm:p-6";
@@ -141,11 +142,11 @@ export default function ExcelConverter() {
 
   const productNames = useMemo(() => {
     if (!workbook) return [];
-    if (workbook.productGroups.length) {
-      return [...new Set(workbook.productGroups.filter((group) => workbook.rows.some((row) => Number(row[group.quantityIndex]) > 0)).map((group) => group.name))].sort((a, b) => a.localeCompare(b));
-    }
-    if (productColumn === null) return [];
-    return [...new Set(workbook.rows.map((row) => row[productColumn]?.trim() ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const groupedNames = [...workbook.productGroups, ...workbook.chargeGroups]
+      .filter((group) => workbook.rows.some((row) => isTotalDiscount(group.name) ? Number(row[group.quantityIndex]) !== 0 : Number(row[group.quantityIndex]) > 0))
+      .map((group) => group.name);
+    const explicitNames = productColumn === null ? [] : workbook.rows.map((row) => row[productColumn]?.trim() ?? "").filter(Boolean);
+    return [...new Set([...groupedNames, ...explicitNames])].sort((a, b) => a.localeCompare(b));
   }, [workbook, productColumn]);
 
   const mappedCount = productNames.filter((name) => {
@@ -197,6 +198,7 @@ export default function ExcelConverter() {
         const name = productHeaderRow ? cellText(productHeaderRow.getCell(columnIndex + 1).value).trim() : "";
         return name ? [{ name, quantityIndex: columnIndex }] : [];
       });
+      const chargeGroups = headers.flatMap((header, columnIndex) => normalizeHeader(header).startsWith("extracharge") && !productGroups.some((group) => normalizeProductName(group.name) === normalizeProductName("Extra Charge")) ? [{ name: "Extra Charge", quantityIndex: columnIndex }] : []);
       const rows: string[][] = [];
       const rowNumbers: number[] = [];
       sheet.eachRow((row, rowNumber) => {
@@ -210,7 +212,7 @@ export default function ExcelConverter() {
         throw new Error("Found quantity columns, but no product names in the row above them. Make sure each product group has a name above its Qnty column.");
       }
       setProductColumn(productColumn);
-      setWorkbook({ fileName: file.name, headers, rows, rowNumbers, productGroups });
+      setWorkbook({ fileName: file.name, headers, rows, rowNumbers, productGroups, chargeGroups });
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : "Couldn't read this Excel file.");
     } finally {
@@ -239,7 +241,7 @@ export default function ExcelConverter() {
     if (!workbook) return;
     setError("");
     setUnmatchedProducts([]);
-    if (productColumn === null && workbook.productGroups.length === 0) {
+    if (productColumn === null && workbook.productGroups.length === 0 && workbook.chargeGroups.length === 0) {
       setError("Choose the product column before exporting.");
       return;
     }
@@ -274,9 +276,12 @@ export default function ExcelConverter() {
           : row[orderIndexes.get(header)!]?.trim() ?? "";
         if (value) orderValues.set(header, value);
       }
-      const productLines = workbook.productGroups.length
-        ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && (isTotalDiscount(line.name) ? line.quantity !== 0 : line.quantity > 0))
-        : [{ name: row[productColumn!]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "");
+      const productLines = [
+        ...(workbook.productGroups.length
+          ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && (isTotalDiscount(line.name) ? line.quantity !== 0 : line.quantity > 0))
+          : productColumn === null ? [] : [{ name: row[productColumn]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "")),
+        ...workbook.chargeGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && line.quantity > 0),
+      ];
       for (const line of productLines) {
         const selected = products.find((product) => product.productId === productMappings[line.name]);
         if (!selected?.addToWebsiteData || !selected.websiteName?.trim() || !selected.odooId?.trim()) {
