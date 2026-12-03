@@ -200,7 +200,11 @@ export default function ExcelConverter() {
       });
       const chargeGroups = headers.flatMap((header, columnIndex) => {
         const normalizedHeader = normalizeHeader(header);
-        const name = normalizedHeader.startsWith("extracharge") ? "Extra Charge" : normalizedHeader.startsWith("conveniencecharge") || normalizedHeader.startsWith("convincharge") ? "Convenience Charges" : "";
+        const name = normalizedHeader.startsWith("shippingcharge") ? "Shipping Charge"
+          : normalizedHeader.startsWith("conveniencecharge") || normalizedHeader.startsWith("convincharge") ? "Convenience Charges"
+            : normalizedHeader.startsWith("totaldiscount") ? "Total Discount"
+              : normalizedHeader.startsWith("extracharge") ? "Extra Charge"
+                : normalizedHeader.startsWith("packagingcharge") ? "Packaging Charge" : "";
         return name && !productGroups.some((group) => normalizeProductName(group.name) === normalizeProductName(name)) ? [{ name, quantityIndex: columnIndex }] : [];
       });
       const rows: string[][] = [];
@@ -284,7 +288,7 @@ export default function ExcelConverter() {
         ...(workbook.productGroups.length
           ? workbook.productGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && (isTotalDiscount(line.name) ? line.quantity !== 0 : line.quantity > 0))
           : productColumn === null ? [] : [{ name: row[productColumn]?.trim() ?? "", quantity: excelNumber(row[quantityIndex] ?? "") }].filter((line) => line.name && line.quantity !== "")),
-        ...workbook.chargeGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && line.quantity > 0),
+        ...workbook.chargeGroups.map((group) => ({ name: group.name, quantity: excelNumber(row[group.quantityIndex] ?? "") })).filter((line) => typeof line.quantity === "number" && (isTotalDiscount(line.name) ? line.quantity !== 0 : line.quantity > 0)),
       ];
       for (const line of productLines) {
         const selected = products.find((product) => product.productId === productMappings[line.name]);
