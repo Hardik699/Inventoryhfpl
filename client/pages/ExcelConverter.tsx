@@ -198,7 +198,11 @@ export default function ExcelConverter() {
         const name = productHeaderRow ? cellText(productHeaderRow.getCell(columnIndex + 1).value).trim() : "";
         return name ? [{ name, quantityIndex: columnIndex }] : [];
       });
-      const chargeGroups = headers.flatMap((header, columnIndex) => normalizeHeader(header).startsWith("extracharge") && !productGroups.some((group) => normalizeProductName(group.name) === normalizeProductName("Extra Charge")) ? [{ name: "Extra Charge", quantityIndex: columnIndex }] : []);
+      const chargeGroups = headers.flatMap((header, columnIndex) => {
+        const normalizedHeader = normalizeHeader(header);
+        const name = normalizedHeader.startsWith("extracharge") ? "Extra Charge" : normalizedHeader.startsWith("conveniencecharge") ? "Convenience Charges" : "";
+        return name && !productGroups.some((group) => normalizeProductName(group.name) === normalizeProductName(name)) ? [{ name, quantityIndex: columnIndex }] : [];
+      });
       const rows: string[][] = [];
       const rowNumbers: number[] = [];
       sheet.eachRow((row, rowNumber) => {
