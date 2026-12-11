@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileSpreadsheet, History, LayoutDashboard, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
+import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ChevronDown, ClipboardCheck, ClipboardList, FileOutput, FileSpreadsheet, History, LayoutDashboard, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
 import DashboardLoader from "@/components/DashboardLoader";
 import { useDashboardTheme } from "@/components/InventoryTheme";
 import { formatLastStockUpdate, lastStockUpdateChangedEvent, type LastStockUpdate } from "@/lib/lastStockUpdate";
@@ -11,29 +11,28 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 export const welcomeAfterLoginKey = "showWelcomeAfterLogin";
 
 const navGroups = [
-  { label: "Reports", items: [
+  { label: "Website", icon: ShoppingBag, items: [
+    { to: "/dashboard/website-dashboard", label: "Website Dashboard", icon: LayoutDashboard, end: false },
+    { to: "/dashboard/website-report", label: "Website Report", icon: BarChart3, end: false },
+    { to: "/dashboard/website-orders", label: "Website Orders", icon: ShoppingBag, end: false },
+    { to: "/dashboard/website-order-converter", label: "Website Order Converter", icon: FileOutput, end: false },
+  ] },
+  { label: "Inventory", icon: Boxes, items: [
+    { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
     { to: "/dashboard/live-stock", label: "Live Stock", icon: Activity, end: false },
+    { to: "/dashboard/products", label: "Products", icon: Package, end: false },
+    { to: "/dashboard/stores", label: "Stores / Warehouses", icon: Building2, end: false },
+    { to: "/dashboard/notifications", label: "Notifications", icon: Bell, end: false },
     { to: "/dashboard/sales-report", label: "Sales Report", icon: BarChart3, end: false },
     { to: "/dashboard/variation-report", label: "Variation Report", icon: BarChart3, end: false },
     { to: "/dashboard/store-transactions", label: "Store Transactions", icon: ClipboardList, end: false },
-    { to: "/dashboard/website-report", label: "Website Report", icon: BarChart3, end: false },
     { to: "/dashboard/store-in-out", label: "Store In Out", icon: FileSpreadsheet, end: false },
-  ] },
-  { label: "Manage", items: [
-    { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
-    { to: "/dashboard/products", label: "Products", icon: Package, end: false },
-    { to: "/dashboard/stores", label: "Stores / Warehouses", icon: Building2, end: false },
-    { to: "/dashboard/website-dashboard", label: "Website Dashboard", icon: LayoutDashboard, end: false },
-    { to: "/dashboard/notifications", label: "Notifications", icon: Bell, end: false },
-  ] },
-  { label: "Transactions", items: [
     { to: "/dashboard/transfers", label: "Stock Transfer", icon: ArrowLeftRight, end: false },
     { to: "/dashboard/closing-stock", label: "Closing Stock", icon: ClipboardCheck, end: false },
     { to: "/dashboard/purchases", label: "Purchases", icon: ShoppingCart, end: false },
     { to: "/dashboard/sale-data-import", label: "Sale Data Import", icon: FileSpreadsheet, end: false },
-    { to: "/dashboard/website-orders", label: "Website Orders", icon: ShoppingBag, end: false },
   ] },
-  { label: "Settings", items: [
+  { label: "Settings", icon: Settings2, items: [
     { to: "/dashboard/options", label: "Manage options", icon: Settings2, end: false },
     { to: "/dashboard/users", label: "User Management", icon: Users, end: false },
     { to: "/dashboard/login-logs", label: "Login Logs", icon: History, end: false },
@@ -46,6 +45,7 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [authorized, setAuthorized] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [role, setRole] = useState("store");
   const [userId, setUserId] = useState("");
   const [storeName, setStoreName] = useState("");
@@ -67,11 +67,14 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
   const isVariationReport = location.pathname === "/dashboard/variation-report";
   const isStoreTransactions = location.pathname === "/dashboard/store-transactions";
   const isWebsiteOrders = location.pathname === "/dashboard/website-orders";
+  const isExcelConverter = location.pathname === "/dashboard/website-order-converter";
   const isWebsiteReport = location.pathname === "/dashboard/website-report";
   const isWebsiteDashboard = location.pathname === "/dashboard/website-dashboard";
   const isLocationSaleQty = location.pathname === "/dashboard/website-report/location-sale-qty";
   const isStoreInOut = location.pathname === "/dashboard/store-in-out";
-  const title = isWebsiteDashboard ? "Website Dashboard" : isWebsiteOrders ? "Website Orders" : isLocationSaleQty ? "Location wise sale qty" : isStoreInOut ? "Store In Out" : isWebsiteReport ? "Website Report" : isStoreTransactions ? "Store Transactions" : isVariationReport ? "Variation Report" : isLoginLogs ? "Login Logs" : isUserManagement ? "User Management" : isSalesReport ? "Sales Report" : isSalesImport ? "Sale Data Import" : isNotifications ? "Notifications" : isLiveStock ? "Live Stock" : isPurchases ? (location.pathname.endsWith("/new") ? "Add Purchase" : "Purchases") : isClosingStock ? location.pathname.endsWith("/new") ? "Add Closing Stock" : location.pathname.endsWith("/edit") ? "Edit Closing Stock" : location.pathname === "/dashboard/closing-stock" ? "Closing Stock" : "Closing Stock Details" : isTransfers ? location.pathname.endsWith("/new") ? "Transfer Stock" : "Stock Transfer" : isStores ? location.pathname.endsWith("/new") ? "Add Store/Warehouse" : "Stores / Warehouses" : location.pathname.endsWith("/new") ? "Add product" : location.pathname.endsWith("/edit") ? "Edit product" : isProducts ? "Products" : isOptions ? "Manage options" : "Overview";
+  const activeGroup = navGroups.find((group) => group.items.some((item) => location.pathname === item.to || (!item.end && item.to !== "/dashboard" && location.pathname.startsWith(`${item.to}/`))))?.label ?? "Inventory";
+  useEffect(() => setOpenGroup(activeGroup), [activeGroup]);
+  const title = isWebsiteDashboard ? "Website Dashboard" : isExcelConverter ? "Website Order Converter" : isWebsiteOrders ? "Website Orders" : isLocationSaleQty ? "Location wise sale qty" : isStoreInOut ? "Store In Out" : isWebsiteReport ? "Website Report" : isStoreTransactions ? "Store Transactions" : isVariationReport ? "Variation Report" : isLoginLogs ? "Login Logs" : isUserManagement ? "User Management" : isSalesReport ? "Sales Report" : isSalesImport ? "Sale Data Import" : isNotifications ? "Notifications" : isLiveStock ? "Live Stock" : isPurchases ? (location.pathname.endsWith("/new") ? "Add Purchase" : "Purchases") : isClosingStock ? location.pathname.endsWith("/new") ? "Add Closing Stock" : location.pathname.endsWith("/edit") ? "Edit Closing Stock" : location.pathname === "/dashboard/closing-stock" ? "Closing Stock" : "Closing Stock Details" : isTransfers ? location.pathname.endsWith("/new") ? "Transfer Stock" : "Stock Transfer" : isStores ? location.pathname.endsWith("/new") ? "Add Store/Warehouse" : "Stores / Warehouses" : location.pathname.endsWith("/new") ? "Add product" : location.pathname.endsWith("/edit") ? "Edit product" : isProducts ? "Products" : isOptions ? "Manage options" : "Overview";
 
   useEffect(() => {
     let active = true;
@@ -172,15 +175,20 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
             </span>
           </NavLink>
 
-          <nav className="mt-8 flex-1 space-y-6 overflow-y-auto">
-            {visibleGroups.map((group) => (
-              <div key={group.label}>
-                <p className={`mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] ${isLight ? "text-[#6A7D97]" : "text-[#6A7D97]"}`}>{group.label}</p>
-                <div className="space-y-1">
+          <nav className="mt-8 flex-1 space-y-2 overflow-y-auto">
+            {visibleGroups.map((group) => {
+              const GroupIcon = group.icon;
+              const isOpen = openGroup === group.label;
+              return <div key={group.label}>
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpenGroup(isOpen ? null : group.label)} className={`flex h-11 w-full items-center justify-between rounded-lg px-3 text-left text-[14px] font-semibold transition-colors ${isLight ? "text-[#020B1F] hover:bg-[#F1F5F9]" : "text-[#F1F5F9] hover:bg-white/[0.06]"}`}>
+                  <span className="flex items-center gap-3"><GroupIcon size={18} className="shrink-0" />{group.label}</span>
+                  <ChevronDown size={16} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && <div className="mt-1 space-y-1 pl-3">
                   {group.items.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={navLinkClass}><Icon size={18} className="shrink-0" /><span className="truncate">{label}</span></NavLink>)}
-                </div>
-              </div>
-            ))}
+                </div>}
+              </div>;
+            })}
           </nav>
 
           <div className={`mt-4 border-t pt-4 ${isLight ? "border-[#6A7D97]/30" : "border-[#6A7D97]/30"}`}>
@@ -214,8 +222,17 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
             </div>
           </header>
 
-          <nav className={`flex snap-x gap-2 overflow-x-auto border-b px-4 py-2 lg:hidden ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
-            {visibleGroups.flatMap((group) => group.items).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `flex h-10 shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors ${isActive ? isLight ? "bg-[#2563EB]/10 text-[#2563EB]" : "bg-[#2563EB]/20 text-[#2563EB]" : isLight ? "text-[#020B1F] hover:bg-[#F1F5F9]" : "text-[#F1F5F9] hover:bg-white/[0.06]"}`}><Icon size={16} />{label}</NavLink>)}
+          <nav className={`border-b px-4 py-2 lg:hidden ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
+            <div className="flex snap-x gap-2 overflow-x-auto">
+              {visibleGroups.map((group) => {
+                const GroupIcon = group.icon;
+                const isOpen = openGroup === group.label;
+                return <button key={group.label} type="button" aria-expanded={isOpen} onClick={() => setOpenGroup(isOpen ? null : group.label)} className={`flex h-10 shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-[14px] font-semibold whitespace-nowrap transition-colors ${isOpen ? isLight ? "bg-[#2563EB]/10 text-[#2563EB]" : "bg-[#2563EB]/20 text-[#2563EB]" : isLight ? "text-[#020B1F] hover:bg-[#F1F5F9]" : "text-[#F1F5F9] hover:bg-white/[0.06]"}`}><GroupIcon size={16} />{group.label}<ChevronDown size={14} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} /></button>;
+              })}
+            </div>
+            {openGroup && visibleGroups.find((group) => group.label === openGroup) && <div className="mt-2 flex snap-x gap-2 overflow-x-auto">
+              {visibleGroups.find((group) => group.label === openGroup)?.items.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `flex h-10 shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors ${isActive ? isLight ? "bg-[#2563EB]/10 text-[#2563EB]" : "bg-[#2563EB]/20 text-[#2563EB]" : isLight ? "text-[#020B1F] hover:bg-[#F1F5F9]" : "text-[#F1F5F9] hover:bg-white/[0.06]"}`}><Icon size={16} />{label}</NavLink>)}
+            </div>}
           </nav>
 
           <div className="min-w-0 flex-1">{children}</div>
